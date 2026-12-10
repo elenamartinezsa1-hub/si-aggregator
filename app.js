@@ -153,16 +153,19 @@
     if(!body){alert('评论内容不能为空');return;}
     btn.disabled=true;btn.textContent='提交中…';
     const now=new Date().toLocaleString('zh-CN');
-    const rec={id:id,author:author,body:body,created_at:now};
     try{
+      let rec;
       if(CFG.supabaseUrl&&CFG.supabaseKey){
         const res=await fetch(CFG.supabaseUrl+'/rest/v1/'+CFG.tableName,{
           method:'POST',
           headers:{'apikey':CFG.supabaseKey,'Authorization':'Bearer '+CFG.supabaseKey,'Content-Type':'application/json','Prefer':'return=representation'},
-          body:JSON.stringify(rec)
+          body:JSON.stringify({item_id:id,author:author,body:body})
         });
         if(!res.ok)throw new Error('HTTP '+res.status);
+        const rows=await res.json();
+        rec=rows[0]||{item_id:id,author:author,body:body,created_at:now};
       }else{
+        rec={item_id:id,author:author,body:body,created_at:now};
         const arr=localGet(id);arr.push(rec);localSet(id,arr);
       }
       state.comments[id]=state.comments[id]||[];
