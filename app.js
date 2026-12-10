@@ -27,7 +27,7 @@
   }));
 
   function renderToolbar(){
-    const sel=$('#f-sel');
+    const sel=$('#sel');
     if(state.mode==='date'){
       sel.innerHTML='<option value="">全部日期</option>'+dates.map(d=>`<option value="${d}" ${state.key===d?'selected':''}>${d}</option>`).join('');
     }else if(state.mode==='section'){
@@ -35,12 +35,12 @@
     }else{
       sel.innerHTML='<option value="">全部栏目</option>'+allSubs.map(s=>`<option value="${esc(s)}" ${state.key===s?'selected':''}>${esc(s)}</option>`).join('');
     }
-    $('#f-hint').textContent = state.mode==='date' ? '默认显示最新一期完整报告' : '跨日期聚合 · 点条目评论可匿名留言';
+    $('#hint').textContent = state.mode==='date' ? '默认显示最新一期完整报告' : '跨日期聚合 · 点条目评论可匿名留言';
   }
 
-  $('#f-sel').addEventListener('change',e=>{state.key=e.target.value;render();});
+  $('#sel').addEventListener('change',e=>{state.key=e.target.value;render();});
   let qt;
-  $('#f-q').addEventListener('input',e=>{
+  $('#q').addEventListener('input',e=>{
     clearTimeout(qt);
     qt=setTimeout(()=>{state.q=e.target.value.trim().toLowerCase();render();},200);
   });
