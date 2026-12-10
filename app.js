@@ -110,6 +110,7 @@
     const cls=i.badge_class||'';
     const dateTag=showDate?`<span class="item-date">${esc(i.date)}</span>`:'';
     const cnt=(state.comments[i.id]||[]).length;
+    const has=cnt>0;
     return `<article class="item" data-id="${i.id}">
       <div class="item-head"><span class="item-no">${esc(i.item_no)}</span><h4>${hl(i.title)}</h4></div>
       <div class="item-body"><p>${hl(i.body)}</p></div>
@@ -117,10 +118,11 @@
         <div class="source"><span class="badge ${cls}">${esc(i.badge)}</span><span class="src-name">${hl(i.source_name)}</span>${dateTag}</div>
         <div style="display:flex;align-items:center;gap:14px">
           ${i.source_url?`<a class="src-link" href="${esc(i.source_url)}" target="_blank" rel="noopener">原文链接 ↗</a>`:''}
-          <button class="cmt-toggle" data-id="${i.id}">评论${cnt?` (${cnt})`:''} ▾</button>
+          <button class="cmt-toggle" data-id="${i.id}">${has?`评论 (${cnt})`:'评论'} ▾</button>
         </div>
       </div>
-      <div class="cmt-area" id="cmt-${i.id}">
+      <div class="cmt-area${has?' on preview':''}" id="cmt-${i.id}">
+        <div class="cmt-preview" id="prev-${i.id}"></div>
         <div class="cmt-list" id="list-${i.id}"></div>
         <div class="cmt-form">
           <input type="text" class="c-author" placeholder="昵称" maxlength="40">
@@ -331,14 +333,39 @@
       if(body.scrollHeight>body.clientHeight+2||body.classList.contains('expanded'))btn.style.display='';
     });
   }
+  function renderPreview(id,arr){
+    const el=document.getElementById('prev-'+id);
+    if(!el)return;
+    if(!arr||!arr.length){el.innerHTML='';return;}
+    const latest=arr.slice().reverse().slice(0,3);
+    const rows=latest.map(c=>`<div class="cmt-pv"><span class="cmt-pv-author">${esc(c.author||'匿名')}</span><span class="cmt-pv-body">${esc(String(c.body||'').replace(/\s+/g,' '))}</span><span class="cmt-pv-time">${fmtCmtTime(c.created_at)}</span></div>`).join('');
+    const more=arr.length>3?`<div class="cmt-pv-more">共 ${arr.length} 条，点击「评论」查看全部 ▾</div>`:'';
+    el.innerHTML=rows+more;
+  }
   function loadComments(id){renderComments(id,state.comments[id]||[]);}
   function bindComments(){
     document.querySelectorAll('.cmt-toggle').forEach(b=>b.addEventListener('click',()=>{
       const id=b.dataset.id;
       const area=document.getElementById('cmt-'+id);
-      area.classList.toggle('on');
-      if(area.classList.contains('on'))loadComments(id);
+      const arr=state.comments[id]||[];
+      if(area.classList.contains('full')){
+        area.classList.remove('full');
+        if(arr.length){
+          area.classList.add('preview');
+          renderPreview(id,arr);
+          b.textContent=`评论 (${arr.length}) ▾`;
+        }else{
+          area.classList.remove('on');
+          b.textContent='评论 ▾';
+        }
+        return;
+      }
+      area.classList.add('on','full');
+      area.classList.remove('preview');
+      b.textContent='收起 ▴';
+      loadComments(id);
     }));
+    Object.keys(state.comments).forEach(id=>renderPreview(id,state.comments[id]));
     document.querySelectorAll('.c-submit').forEach(b=>b.addEventListener('click',()=>submit(b.dataset.id,b)));
     // 输入字数实时提示，接近上限变色
     document.querySelectorAll('.c-body').forEach(t=>{
@@ -350,6 +377,14 @@
   }
   // 展开/收起：事件委托绑一次，重渲染后依然有效
   document.addEventListener('click',e=>{
+    const pv=e.target.closest('.cmt-pv');
+    if(pv){
+      const area=pv.closest('.cmt-area');
+      const id=area&&area.id.startsWith('cmt-')?area.id.slice(4):'';
+      const tg=id&&document.querySelector(`.cmt-toggle[data-id="${id}"]`);
+      if(tg)tg.click();
+      return;
+    }
     const b=e.target.closest('.cmt-more');
     if(!b)return;
     const body=b.closest('.cmt').querySelector('.cmt-body');
@@ -385,10 +420,12 @@
       const cntEl=item.querySelector('.cmt-count');
       if(cntEl){cntEl.textContent='0 / 2000';cntEl.classList.remove('warn');}
       renderComments(id,state.comments[id]);
+      renderPreview(id,state.comments[id]);
       const list=document.getElementById('list-'+id);
       if(list)list.scrollTop=0; // 最新在前，提交后回到顶部
+      const area=document.getElementById('cmt-'+id);
       const tg=document.querySelector(`.cmt-toggle[data-id="${id}"]`);
-      if(tg)tg.textContent=`评论 (${state.comments[id].length}) ▾`;
+      if(tg)tg.textContent=area&&area.classList.contains('full')?'收起 ▴':`评论 (${state.comments[id].length}) ▾`;
     }catch(e){alert('评论提交失败：'+e.message);}
     finally{btn.disabled=false;btn.textContent='发表评论';}
   }
