@@ -9,6 +9,21 @@
   const esc = s => String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const reportByDate = d => REPORTS.find(r=>r.date===d);
   const dates = [...new Set(REPORTS.map(r=>r.date))].sort().reverse();
+
+  // ---------- 搜索：统一匹配 + 关键词高亮 ----------
+  function matchItem(i){
+    if(!state.q) return true;
+    const hay=[i.title,i.body,i.source_name,i.badge,i.section,i.subsection,i.item_no,i.date].join(' ').toLowerCase();
+    return hay.includes(state.q);
+  }
+  function hl(text){
+    const s=esc(text);
+    if(!state.q) return s;
+    let q;
+    try{ q=esc(state.q).replace(/[.*+?^${}()|[\]\\]/g,'\\$&'); }catch(e){ return s; }
+    try{ return s.replace(new RegExp('('+q+')','gi'),'<mark class="hl">$1</mark>'); }
+    catch(e){ return s; }
+  }
   const allSections = [...new Set(ITEMS.map(i=>i.section))];
   const allSubs = [...new Set(ITEMS.map(i=>i.subsection).filter(Boolean))];
   const latest = dates[0] || '';
@@ -96,10 +111,10 @@
     const dateTag=showDate?`<span class="item-date">${esc(i.date)}</span>`:'';
     const cnt=(state.comments[i.id]||[]).length;
     return `<article class="item" data-id="${i.id}">
-      <div class="item-head"><span class="item-no">${esc(i.item_no)}</span><h4>${esc(i.title)}</h4></div>
-      <div class="item-body"><p>${esc(i.body)}</p></div>
+      <div class="item-head"><span class="item-no">${esc(i.item_no)}</span><h4>${hl(i.title)}</h4></div>
+      <div class="item-body"><p>${hl(i.body)}</p></div>
       <div class="item-foot">
-        <div class="source"><span class="badge ${cls}">${esc(i.badge)}</span><span class="src-name">${esc(i.source_name)}</span>${dateTag}</div>
+        <div class="source"><span class="badge ${cls}">${esc(i.badge)}</span><span class="src-name">${hl(i.source_name)}</span>${dateTag}</div>
         <div style="display:flex;align-items:center;gap:14px">
           ${i.source_url?`<a class="src-link" href="${esc(i.source_url)}" target="_blank" rel="noopener">原文链接 ↗</a>`:''}
           <button class="cmt-toggle" data-id="${i.id}">评论${cnt?` (${cnt})`:''} ▾</button>
@@ -224,8 +239,43 @@
     return toc;
   }
 
+  // ---------- 全局搜索结果 ----------
+  function searchList(){
+    return ITEMS.filter(matchItem).sort((a,b)=>a.date===b.date?0:(a.date<b.date?1:-1));
+  }
+  function searchBody(list){
+    let h=`<div class="summary"><h2>搜索结果</h2>
+      <p class="lead">关键词「${esc(state.q)}」· 命中 <b>${list.length}</b> 条 · 跨 ${new Set(list.map(i=>i.date)).size} 期报告</p></div>`;
+    if(!list.length) return h+`<div class="empty">没有匹配的条目，换个关键词试试</div>`;
+    const groups={};
+    list.forEach(i=>{const k=i.section||'其他';(groups[k]=groups[k]||[]).push(i);});
+    const keys=Object.keys(groups).sort(groupKeySort(groups));
+    let toc=`<a href="#overview" class="toc-item"><span class="toc-no">◈</span>搜索结果<span class="toc-count">${list.length}</span></a>`;
+    let gi=0;
+    keys.forEach(k=>{
+      const arr=groups[k];
+      h+=`<section id="g-${gi}" class="section">
+        <div class="sec-head"><div class="sec-title-wrap"><span class="sec-bar lv-info"></span><h2>${esc(k)}</h2></div><span class="level-pill lv-info">${arr.length} 条</span></div><div class="items">`;
+      arr.forEach(i=>{h+=itemHTML(i,true);});
+      h+=`</div></section>`;
+      toc+=`<a href="#g-${gi}" class="toc-item"><span class="toc-no">${String(gi+1).padStart(2,'0')}</span>${esc(k)}<span class="toc-count">${arr.length}</span></a>`;
+      gi++;
+    });
+    $('#sidebar').innerHTML=sidebarHTML(toc);
+    return h;
+  }
+
   // ---------- 主渲染 ----------
   function render(){
+    if(state.q){
+      // 全局搜索：跨所有日期/板块/栏目检索，独立于当前视图
+      $('#cover').innerHTML=coverHTML(null);
+      $('#content').innerHTML=searchBody(searchList());
+      $('#hint').textContent=`全局搜索 · ${searchList().length} 条命中`;
+      bindComments();
+      return;
+    }
+    renderToolbar();
     if(state.mode==='date'){
       if(state.key){
         const r=reportByDate(state.key);
