@@ -156,6 +156,24 @@
     return h;
   }
 
+  // 分组排序：按组内最新条目的日期倒序（新在前），日期相同按条目数多者优先
+  function groupKeySort(groups){
+    return (a,b)=>{
+      const da=(groups[a]||[]).reduce((m,i)=>i.date>m?i.date:m,'');
+      const db=(groups[b]||[]).reduce((m,i)=>i.date>m?i.date:m,'');
+      if(da!==db) return da<db?1:-1;
+      return groups[b].length-groups[a].length;
+    };
+  }
+  function subKeySort(subMap){
+    return (a,b)=>{
+      const da=(subMap[a]||[]).reduce((m,i)=>i.date>m?i.date:m,'');
+      const db=(subMap[b]||[]).reduce((m,i)=>i.date>m?i.date:m,'');
+      if(da!==db) return da<db?1:-1;
+      return (subMap[a][0].subsection_no||0)-(subMap[b][0].subsection_no||0);
+    };
+  }
+
   // ---------- 聚合正文 ----------
   let grpIdx=0;
   function aggBody(){
@@ -165,7 +183,7 @@
 
     const groups={};
     list.forEach(i=>{const k=state.mode==='section'?i.section:i.subsection;(groups[k]=groups[k]||[]).push(i);});
-    const keys=Object.keys(groups).sort((a,b)=>groups[b].length-groups[a].length);
+    const keys=Object.keys(groups).sort(groupKeySort(groups));
 
     let h=`<div class="summary"><h2>${state.mode==='section'?'板块':'栏目'}聚合${state.key?` · ${esc(state.key)}`:''}</h2>
       <p class="lead">跨 ${dates.length} 期报告 · 共 ${list.length} 条条目${state.q?` · 搜索「${esc(state.q)}」`:''}</p></div>`;
@@ -178,7 +196,7 @@
       if(state.mode==='section'){
         const subMap={};
         arr.forEach(i=>{const sk=i.subsection||'其他';(subMap[sk]=subMap[sk]||[]).push(i);});
-        Object.keys(subMap).sort((a,b)=>(subMap[a][0].subsection_no||0)-(subMap[b][0].subsection_no||0)).forEach(sk=>{
+        Object.keys(subMap).sort(subKeySort(subMap)).forEach(sk=>{
           h+=`<div class="sub-head"><span class="sub-no">${subMap[sk][0].subsection_no||'◈'}</span><h3>${esc(sk)}</h3><span class="sub-count">${subMap[sk].length} 条</span></div>`;
           subMap[sk].sort((a,b)=>a.date<b.date?1:-1).forEach(i=>{h+=itemHTML(i,true);});
         });
@@ -197,7 +215,7 @@
     if(state.q) list=list.filter(i=>[i.title,i.body,i.source_name,i.section,i.subsection].join(' ').toLowerCase().includes(state.q));
     const groups={};
     list.forEach(i=>{const k=state.mode==='section'?i.section:i.subsection;(groups[k]=groups[k]||[]).push(i);});
-    const keys=Object.keys(groups).sort((a,b)=>groups[b].length-groups[a].length);
+    const keys=Object.keys(groups).sort(groupKeySort(groups));
     let toc=`<a href="#overview" class="toc-item"><span class="toc-no">◈</span>聚合概览<span class="toc-count">${list.length}</span></a>`;
     keys.forEach((k,idx)=>{toc+=`<a href="#g-${idx}" class="toc-item"><span class="toc-no">${String(idx+1).padStart(2,'0')}</span>${esc(k)}<span class="toc-count">${groups[k].length}</span></a>`;});
     return toc;
