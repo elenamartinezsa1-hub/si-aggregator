@@ -3,7 +3,7 @@
   const CFG = window.SI_CONFIG || {};
   const ITEMS = DATA.items || [];
   const REPORTS = DATA.reports || [];
-  const state = { mode:'date', key:'', q:'', comments:{} };
+  const state = { mode:'date', key:'', q:'', comments:{}, cmtExpanded:new Set() };
 
   const $ = s => document.querySelector(s);
   const esc = s => String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -110,7 +110,10 @@
         <div class="cmt-form">
           <input type="text" class="c-author" placeholder="昵称" maxlength="40">
           <textarea class="c-body" placeholder="写下你的评论…" maxlength="2000"></textarea>
-          <button class="c-submit" data-id="${i.id}">发表评论</button>
+          <div class="cmt-form-foot">
+            <span class="cmt-count" data-for="${i.id}">0 / 2000</span>
+            <button class="c-submit" data-id="${i.id}">发表评论</button>
+          </div>
         </div>
       </div>
     </article>`;
@@ -251,10 +254,32 @@
   // ---------- 评论 ----------
   function localGet(id){try{return JSON.parse(localStorage.getItem('si_cmt_'+id)||'[]')}catch(e){return[]}}
   function localSet(id,v){localStorage.setItem('si_cmt_'+id,JSON.stringify(v))}
+  function fmtCmtTime(v){
+    if(!v)return '';
+    const d=new Date(v);
+    return isNaN(d)?esc(String(v)):d.toLocaleString('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'});
+  }
   function renderComments(id,arr){
     const el=document.getElementById('list-'+id);
     if(!el)return;
-    el.innerHTML=arr.length?arr.map(c=>`<div class="cmt"><div class="cmt-head"><span class="cmt-author">${esc(c.author)}</span><span>${esc(c.created_at||'')}</span></div><div class="cmt-body">${esc(c.body)}</div></div>`).join(''):'<div class="cmt-empty">暂无评论，来说两句</div>';
+    if(!arr||!arr.length){el.innerHTML='<div class="cmt-empty">暂无评论，来说两句</div>';return;}
+    // 最新在前（社区惯例）；用数据库 id 或数组序号做稳定 key，记忆展开状态
+    const rows=arr.slice().reverse().map((c,idx)=>{
+      const key=String(c.id||'')+'-'+idx;
+      const exp=state.cmtExpanded.has(key)?' expanded':'';
+      return `<div class="cmt" data-key="${key}">
+        <div class="cmt-head"><span class="cmt-author" title="${esc(c.author||'匿名')}">${esc(c.author||'匿名')}</span><span class="cmt-time">${fmtCmtTime(c.created_at)}</span></div>
+        <div class="cmt-body${exp}">${esc(c.body)}</div>
+        <button class="cmt-more" type="button" data-key="${key}" ${exp?'':'style="display:none"'}>展开全文 ▾</button>
+      </div>`;
+    }).join('');
+    el.innerHTML=`<div class="cmt-summary"><span>共 ${arr.length} 条 · 最新在前</span></div>`+rows;
+    // 只有真正溢出的长评论才显示"展开全文"，短评论不显示
+    el.querySelectorAll('.cmt').forEach(box=>{
+      const body=box.querySelector('.cmt-body');
+      const btn=box.querySelector('.cmt-more');
+      if(body.scrollHeight>body.clientHeight+2||body.classList.contains('expanded'))btn.style.display='';
+    });
   }
   function loadComments(id){renderComments(id,state.comments[id]||[]);}
   function bindComments(){
@@ -265,7 +290,23 @@
       if(area.classList.contains('on'))loadComments(id);
     }));
     document.querySelectorAll('.c-submit').forEach(b=>b.addEventListener('click',()=>submit(b.dataset.id,b)));
+    // 输入字数实时提示，接近上限变色
+    document.querySelectorAll('.c-body').forEach(t=>{
+      const cnt=t.closest('.cmt-form').querySelector('.cmt-count');
+      if(!cnt)return;
+      const upd=()=>{cnt.textContent=t.value.length+' / 2000';cnt.classList.toggle('warn',t.value.length>1800);};
+      t.addEventListener('input',upd);upd();
+    });
   }
+  // 展开/收起：事件委托绑一次，重渲染后依然有效
+  document.addEventListener('click',e=>{
+    const b=e.target.closest('.cmt-more');
+    if(!b)return;
+    const body=b.closest('.cmt').querySelector('.cmt-body');
+    const exp=body.classList.toggle('expanded');
+    b.textContent=exp?'收起 ▴':'展开全文 ▾';
+    if(exp)state.cmtExpanded.add(b.dataset.key);else state.cmtExpanded.delete(b.dataset.key);
+  });
   async function submit(id,btn){
     const item=document.querySelector(`.item[data-id="${id}"]`);
     const author=item.querySelector('.c-author').value.trim()||'匿名';
@@ -291,7 +332,11 @@
       state.comments[id]=state.comments[id]||[];
       state.comments[id].push(rec);
       item.querySelector('.c-body').value='';
+      const cntEl=item.querySelector('.cmt-count');
+      if(cntEl){cntEl.textContent='0 / 2000';cntEl.classList.remove('warn');}
       renderComments(id,state.comments[id]);
+      const list=document.getElementById('list-'+id);
+      if(list)list.scrollTop=0; // 最新在前，提交后回到顶部
       const tg=document.querySelector(`.cmt-toggle[data-id="${id}"]`);
       if(tg)tg.textContent=`评论 (${state.comments[id].length}) ▾`;
     }catch(e){alert('评论提交失败：'+e.message);}

@@ -147,20 +147,39 @@ a{color:var(--link);text-decoration:none}
 footer{text-align:center;color:var(--muted);font-size:12px;padding:30px 20px 10px;
   border-top:1px solid var(--line);margin-top:30px}
 
-/* 评论区 */
+/* 评论区 —— 参照社交媒体：单条折叠 + 列表封顶滚动 + 字数控制 */
 .cmt-toggle{font-size:12px;font-weight:600;color:var(--link);cursor:pointer;
   background:none;border:none;padding:2px 0;font-family:inherit}
 .cmt-toggle:hover{text-decoration:underline}
 .cmt-area{margin-top:14px;padding-top:14px;border-top:1px dashed var(--line);display:none}
 .cmt-area.on{display:block}
-.cmt-list{margin-bottom:12px}
+.cmt-summary{font-size:11.5px;color:var(--muted);margin-bottom:8px;
+  display:flex;justify-content:space-between;align-items:center}
+/* 列表封顶：再多评论也只在框内滚动，不撑爆页面 */
+.cmt-list{margin-bottom:12px;max-height:360px;overflow-y:auto;padding-right:5px;
+  scrollbar-width:thin;scrollbar-color:#c8d2e0 transparent}
+.cmt-list::-webkit-scrollbar{width:6px}
+.cmt-list::-webkit-scrollbar-track{background:transparent}
+.cmt-list::-webkit-scrollbar-thumb{background:#c8d2e0;border-radius:3px}
 .cmt{background:#f7f9fc;border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin-bottom:8px}
-.cmt-head{display:flex;justify-content:space-between;gap:10px;font-size:11.5px;color:var(--muted);margin-bottom:4px}
-.cmt-author{font-weight:650;color:var(--navy)}
-.cmt-body{font-size:13.5px;color:var(--ink-2);white-space:pre-wrap;word-break:break-word;line-height:1.7}
+.cmt-head{display:flex;justify-content:space-between;gap:10px;font-size:11.5px;
+  color:var(--muted);margin-bottom:4px;align-items:baseline}
+.cmt-author{font-weight:650;color:var(--navy);max-width:62%;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cmt-time{white-space:nowrap;flex-shrink:0;font-variant-numeric:tabular-nums;font-size:11px}
+/* 单条正文默认最多 4 行，超出折叠；点展开全文后放开 */
+.cmt-body{font-size:13.5px;color:var(--ink-2);white-space:pre-wrap;word-break:break-word;line-height:1.7;
+  display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden}
+.cmt-body.expanded{display:block;-webkit-line-clamp:unset;overflow:visible}
+.cmt-more{background:none;border:none;padding:4px 0 0;font-size:11.5px;font-family:inherit;
+  color:var(--link);cursor:pointer;font-weight:600}
+.cmt-more:hover{text-decoration:underline}
 .cmt-form{display:flex;gap:8px;flex-wrap:wrap;align-items:flex-start}
 .cmt-form input{flex:1;min-width:130px}
-.cmt-form textarea{width:100%;min-height:62px;resize:vertical}
+.cmt-form textarea{width:100%;min-height:62px;max-height:160px;resize:vertical}
+.cmt-form-foot{width:100%;display:flex;justify-content:space-between;align-items:center;gap:8px}
+.cmt-count{font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
+.cmt-count.warn{color:#c0392b;font-weight:600}
 .cmt-form button{padding:8px 18px;background:var(--navy-2);color:#fff;border:none;border-radius:7px;
   cursor:pointer;font-size:13px;font-family:inherit;font-weight:600}
 .cmt-form button:disabled{opacity:.5;cursor:not-allowed}
@@ -207,8 +226,8 @@ footer{text-align:center;color:var(--muted);font-size:12px;padding:30px 20px 10p
   <main class="content" id="content"></main>
 </div>
 <footer>态势感知聚合站 · 数据源：每日态势感知报告 · 评论匿名开放，访客无法删除</footer>
-<script src="config.js?v=4"></script>
-<script src="data.js?v=4"></script>
-<script src="app.js?v=4"></script>
+<script src="config.js?v=1796890337"></script>
+<script src="data.js?v=1796890337"></script>
+<script src="app.js?v=1796890337"></script>
 </body>
 </html>
