@@ -408,5 +408,7 @@
   }
 
   renderToolbar();
+  // 首屏先渲染报告数据，不等待评论接口；移动端评论接口慢/被拦时也能立刻看到内容。
+  render();
   initComments().then(render);
 })();
