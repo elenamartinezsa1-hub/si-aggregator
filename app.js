@@ -134,8 +134,8 @@
       langSwitch.hidden=false;
       langSwitch.querySelectorAll('button').forEach(b=>b.classList.toggle('on', b.dataset.lang===state.lang));
       sel.innerHTML='<option value="">全部日期</option>'+pdates.map(d=>`<option value="${d}" ${state.key===d?'selected':''}>${d}</option>`).join('');
-      $('#q').placeholder='搜索 POLITICO：中文 / English / 作者…';
-      $('#hint').textContent = '按日查看直播流 · 可切换中 / 中英 / 英';
+      $('#q').placeholder='搜索国会直播：标题 / 正文 / 作者…';
+      $('#hint').textContent = '按日查看直播流 · 右下角按钮切换中 / 中英 / 英';
     }else{
       modeBox.innerHTML='<button class="on" data-mode="date">按日期</button><button data-mode="section">按板块</button><button data-mode="subsection">按栏目</button>';
       langSwitch.hidden=true;
@@ -201,8 +201,8 @@
   }
   function updateHint(){
     if(isPol()){
-      if(state.q) $('#hint').textContent=`POLITICO 搜索 · ${shown}/${total} 条显示 · 已加载 ${pLoadedItems().length} 条`;
-      else $('#hint').textContent=`POLITICO 直播 · ${shown}/${total} 条`;
+      if(state.q) $('#hint').textContent=`直播搜索 · ${shown}/${total} 条显示 · 已加载 ${pLoadedItems().length} 条`;
+      else $('#hint').textContent=`国会直播 · ${shown}/${total} 条`;
       return;
     }
     if(state.q) $('#hint').textContent=`全局搜索 · ${shown}/${total} 条显示 · 已加载 ${loadedItems().length} 条`;
@@ -436,13 +436,13 @@
   // ==================== Politico Live 视图（独立渲染，与 SI 完全隔离）====================
   function pDayMeta(date){ return PDAYS.find(d=>d.date===date) || {}; }
   function pCoverHTML(){
-    return `<div class="eyebrow">POLITICO LIVE · CONGRESS</div>
-      <h1>Inside Congress Live</h1>
-      <div class="sub">美国国会滚动直播 · 双语逐条还原 · ${pdates.length} 个日期 / ${PDAYS.reduce((s,d)=>s+(d.count||0),0)} 条更新</div>
+    return `<div class="eyebrow">POLITICO LIVE · 美国国会直播</div>
+      <h1>美国国会滚动直播</h1>
+      <div class="sub">官方直播流逐条双语还原 · ${pdates.length} 个日期 / ${PDAYS.reduce((s,d)=>s+(d.count||0),0)} 条更新</div>
       <div class="meta"><div>覆盖日期<b>${pdates.length}</b></div><div>直播条目<b>${PDAYS.reduce((s,d)=>s+(d.count||0),0)}</b></div><div>语言<b>中 / 中英 / 英</b></div><div>来源<b>POLITICO</b></div></div>`;
   }
   function pSidebarHTML(toc){
-    return `<h3>目录</h3>${toc}<div class="toc-foot">POLITICO Congress 直播，双语仅限标题与正文；点条目下方「评论」可匿名留言，与态势感知评论相互隔离。</div>`;
+    return `<h3>目录</h3>${toc}<div class="toc-foot">美国国会直播，双语仅限条目标题与正文；点条目下方「评论」可匿名留言，与态势感知评论相互隔离。</div>`;
   }
   // 单条 POL 直播条目：结构兼容现有评论组件（data-id / cmt-toggle / cmt-area）
   function pItemHTML(i){
@@ -490,7 +490,7 @@
     toc+=`<a href="#pol-stream" class="toc-item"><span class="toc-no">01</span>当日直播流<span class="toc-count">${list.length}</span></a>`;
     $('#sidebar').innerHTML=pSidebarHTML(toc);
     pushRaw(`<div class="summary" id="overview"><h2>${esc(date)} · 直播总览</h2>
-      <p class="lead">${esc(meta.headline||'Inside Congress Live')} · 当日 ${list.length} 条更新${meta.date_modified?` · 最后更新 ${esc(meta.date_modified)}`:''}</p>
+      <p class="lead">美国国会滚动直播 · 当日 ${list.length} 条更新${meta.date_modified?` · 最后更新 ${esc(meta.date_modified)}`:''}</p>
       <div class="pol-metrics">
         <div class="metric"><div class="v">${list.length}<small> 条</small></div><div class="k">当日更新</div></div>
         <div class="metric"><div class="v">${(meta.authors||[]).length}<small> 人</small></div><div class="k">记者团队</div></div>
@@ -691,9 +691,9 @@
   function applyBrandChrome(){
     document.body.dataset.brand=state.brand;
     document.querySelectorAll('.brand-tabs .bt').forEach(b=>b.classList.toggle('on', b.dataset.brand===state.brand));
-    $('#brandTag').textContent = isPol() ? 'POLITICO · CONGRESS LIVE · 双语逐条' : 'SITUATION AWARENESS · 每日态势报告聚合';
+    $('#brandTag').textContent = isPol() ? '美国国会直播 · 双语逐条还原' : 'SITUATION AWARENESS · 每日态势报告聚合';
     $('#foot').textContent = isPol()
-      ? 'POLITICO LIVE · 数据源：POLITICO Congress 直播 · 双语复原 · 评论匿名开放，与态势感知隔离'
+      ? '美国国会直播 · 数据源：POLITICO 官方直播流 · 双语复原 · 评论匿名开放，与态势感知隔离'
       : '态势感知聚合站 · 数据源：每日态势感知报告 · 评论匿名开放，访客无法删除';
   }
   document.querySelector('.brand-tabs').addEventListener('click',async e=>{

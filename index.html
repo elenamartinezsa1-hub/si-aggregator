@@ -265,11 +265,16 @@ body[data-brand="pol"] .item:hover{border-color:#d9b8b3;box-shadow:0 6px 18px rg
 body[data-brand="pol"] .cmt-pv,body[data-brand="pol"] .cmt{background:#fbf5f3}
 body[data-brand="pol"] .cmt-pv:hover{background:#f7eae7}
 
-/* ===== POL 双语三态切换 + 直播条目 ===== */
-.lang-switch{display:flex;gap:3px;background:rgba(255,255,255,.06);padding:3px;border-radius:8px}
-.lang-switch button{border:none;background:transparent;color:#dcb5b0;padding:6px 12px;border-radius:6px;
-  cursor:pointer;font-size:12.5px;font-family:inherit;transition:.15s}
-.lang-switch button:hover{color:#fff;background:rgba(255,255,255,.08)}
+/* ===== POL 双语三态切换（仅 POL 显示，右下角悬浮随窗口）+ 直播条目 ===== */
+.lang-switch{position:fixed;right:26px;bottom:24px;z-index:80;display:flex;gap:3px;
+  padding:5px;background:#2b1917;border:1px solid rgba(255,255,255,.16);border-radius:11px;
+  box-shadow:0 8px 28px rgba(0,0,0,.32)}
+/* 关键：display:flex 优先级高于浏览器默认 [hidden]{display:none}，必须显式覆盖，
+   否则态势感知(SI)那边语言按钮会一直露出（POL 独有功能不应出现在 SI） */
+.lang-switch[hidden]{display:none!important}
+.lang-switch button{border:none;background:transparent;color:#e6c2be;padding:7px 14px;border-radius:7px;
+  cursor:pointer;font-size:13px;font-family:inherit;font-weight:600;transition:.15s}
+.lang-switch button:hover{color:#fff;background:rgba(255,255,255,.1)}
 .lang-switch button.on{background:#8f312c;color:#fff}
 .pol-time{font-size:12px;color:var(--accent);font-weight:600;font-variant-numeric:tabular-nums;margin-right:8px}
 .pol-rel{font-size:11px;color:#fff;background:var(--accent);padding:1px 8px;border-radius:10px;font-weight:600}
@@ -321,9 +326,9 @@ body[data-brand="pol"] .cmt-pv:hover{background:#f7eae7}
   <main class="content" id="content"></main>
 </div>
 <footer id="foot">态势感知聚合站 · 数据源：每日态势感知报告 · 评论匿名开放，访客无法删除</footer>
-<script src="config.js?v=1796983303"></script>
-<script src="data.js?v=1796983303"></script>
-<script src="pol-data.js?v=1796983303"></script>
-<script src="app.js?v=1796983303"></script>
+<script src="config.js?v=1796983867"></script>
+<script src="data.js?v=1796983867"></script>
+<script src="pol-data.js?v=1796983867"></script>
+<script src="app.js?v=1796983867"></script>
 </body>
 </html>
