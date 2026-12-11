@@ -9,7 +9,16 @@
   const CAP = META.chunk_cap || 10000;             // 聚合/搜索按需加载的条目上限
   const PAGE = 200;                                // 每次渲染条目数，滚动追加
   const V = META.v || '';
-  const state = { mode:'date', key:'', q:'', comments:{}, cmtExpanded:new Set(), loaded:new Set() };
+  const state = { mode:'date', key:'', q:'', comments:{}, cmtExpanded:new Set(), loaded:new Set(), brand:'si', lang:'bi' };
+
+  // ---- 产品线 B：Politico Live（独立命名空间，与 SI 完全隔离）----
+  const PMETA = window.POL_META || {reports:[],days:[],chunk_cap:10000,v:''};
+  const PCHUNKS = window.POL_CHUNKS = window.POL_CHUNKS || {};
+  const PDAYS = PMETA.days || [];
+  const pdates = PDAYS.map(d=>d.date);
+  const PV = PMETA.v || '';
+  const pstate = { loaded:new Set() };  // POL 分片加载状态（与 SI 的 state.loaded 隔离）
+  try{ state.lang = localStorage.getItem('si_lang') || 'bi'; }catch(e){}
 
   const $ = s => document.querySelector(s);
   const esc = s => String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -20,6 +29,9 @@
   const allSections = [...new Set(REPORTS.reduce((a,r)=>a.concat((r.sections||[]).map(s=>s.name)),[]))];
   const allSubs = [...new Set(REPORTS.reduce((a,r)=>a.concat((r.sections||[]).reduce((b,s)=>b.concat((s.subs||[]).map(x=>x.name)),[])),[]).filter(Boolean))];
   state.key = dates[0] || '';
+
+  // 当前产品上下文的便捷判定
+  const isPol = () => state.brand === 'pol';
 
   // ---------- 分片按需加载 ----------
   function chunkURL(date){
@@ -55,6 +67,32 @@
     }
   }
 
+  // ---------- Politico 分片按需加载（独立状态/变量）----------
+  function pChunkURL(date){
+    const d = PDAYS.find(x=>x.date===date);
+    const file = d ? d.file : ('pol-data/'+date+'.js');
+    return file + (PV?('?v='+PV):'');
+  }
+  function pLoadChunk(date){
+    return new Promise((resolve,reject)=>{
+      if(!date || !PDAYS.some(d=>d.date===date)) return resolve();
+      if(pstate.loaded.has(date) && PCHUNKS[date]) return resolve();
+      const s=document.createElement('script');
+      s.src=pChunkURL(date);
+      s.onload=()=>{ pstate.loaded.add(date); resolve(); };
+      s.onerror=()=>reject(new Error('Politico 分片加载失败: '+date));
+      document.head.appendChild(s);
+    });
+  }
+  function pLoadedItems(){
+    let arr=[];
+    for(const d of pdates) if(pstate.loaded.has(d) && PCHUNKS[d]) arr=arr.concat(PCHUNKS[d]);
+    return arr;
+  }
+  async function pEnsureAgg(){
+    for(const d of pdates){ if(!pstate.loaded.has(d)){ try{ await pLoadChunk(d); }catch(e){ console.warn(e); } } }
+  }
+
   // ---------- 匹配 / 高亮 ----------
   function matchItem(i){
     if(!state.q) return true;
@@ -69,34 +107,81 @@
     try{ return s.replace(new RegExp('('+q+')','gi'),'<mark class="hl">$1</mark>'); }
     catch(e){ return s; }
   }
+  // Politico 双语匹配 / 高亮（用 state.q 同一搜索框，字段含中英）
+  function pMatch(i){
+    if(!state.q) return true;
+    const hay=[i.title_zh,i.title_en,(i.body_zh||[]).join(' '),(i.body_en||[]).join(' '),
+               (i.authors||[]).join(' '),i.time_et,i.date].join(' ').toLowerCase();
+    return hay.includes(state.q);
+  }
+  function pHighlight(text){
+    const s=esc(text);
+    if(!state.q) return s;
+    let q;
+    try{ q=esc(state.q).replace(/[.*+?^${}()|[\]\\]/g,'\\$&'); }catch(e){ return s; }
+    try{ return s.replace(new RegExp('('+q+')','gi'),'<mark class="hl">$1</mark>'); }
+    catch(e){ return s; }
+  }
 
   // ---------- 工具条 ----------
   function renderToolbar(){
     const sel=$('#sel');
-    if(state.mode==='date'){
-      sel.innerHTML='<option value="">全部日期</option>'+dates.map(d=>`<option value="${d}" ${state.key===d?'selected':''}>${d}</option>`).join('');
-    }else if(state.mode==='section'){
-      sel.innerHTML='<option value="">全部板块</option>'+allSections.map(s=>`<option value="${esc(s)}" ${state.key===s?'selected':''}>${esc(s)}</option>`).join('');
+    const modeBox=$('#modeBox');
+    const langSwitch=$('#langSwitch');
+    if(isPol()){
+      // POL：只有「按日期」一种模式，隐藏板块/栏目按钮，显示语言切换
+      modeBox.innerHTML='<button class="on" data-mode="date">按日期</button>';
+      langSwitch.hidden=false;
+      langSwitch.querySelectorAll('button').forEach(b=>b.classList.toggle('on', b.dataset.lang===state.lang));
+      sel.innerHTML='<option value="">全部日期</option>'+pdates.map(d=>`<option value="${d}" ${state.key===d?'selected':''}>${d}</option>`).join('');
+      $('#q').placeholder='搜索 POLITICO：中文 / English / 作者…';
+      $('#hint').textContent = '按日查看直播流 · 可切换中 / 中英 / 英';
     }else{
-      sel.innerHTML='<option value="">全部栏目</option>'+allSubs.map(s=>`<option value="${esc(s)}" ${state.key===s?'selected':''}>${esc(s)}</option>`).join('');
+      modeBox.innerHTML='<button class="on" data-mode="date">按日期</button><button data-mode="section">按板块</button><button data-mode="subsection">按栏目</button>';
+      langSwitch.hidden=true;
+      if(state.mode==='date'){
+        sel.innerHTML='<option value="">全部日期</option>'+dates.map(d=>`<option value="${d}" ${state.key===d?'selected':''}>${d}</option>`).join('');
+      }else if(state.mode==='section'){
+        sel.innerHTML='<option value="">全部板块</option>'+allSections.map(s=>`<option value="${esc(s)}" ${state.key===s?'selected':''}>${esc(s)}</option>`).join('');
+      }else{
+        sel.innerHTML='<option value="">全部栏目</option>'+allSubs.map(s=>`<option value="${esc(s)}" ${state.key===s?'selected':''}>${esc(s)}</option>`).join('');
+      }
+      $('#q').placeholder='全局搜索：标题 / 正文 / 信源 / 板块…';
+      $('#hint').textContent = state.mode==='date' ? '默认显示最新一期完整报告' : '跨日期聚合 · 点条目评论可匿名留言';
     }
-    $('#hint').textContent = state.mode==='date' ? '默认显示最新一期完整报告' : '跨日期聚合 · 点条目评论可匿名留言';
   }
   async function prepareView(){
+    if(isPol()){
+      if(state.q) await pEnsureAgg();
+      else if(state.mode==='date' && state.key) await pLoadChunk(state.key);
+      else await pEnsureAgg();
+      return;
+    }
     if(state.q) await ensureAgg();
     else if(state.mode==='date' && state.key && reportByDate(state.key)) await loadChunk(state.key);
     else await ensureAgg();
   }
-  document.querySelectorAll('.mode button').forEach(b=>b.addEventListener('click',async()=>{
-    document.querySelectorAll('.mode button').forEach(x=>x.classList.remove('on'));
+  // 事件委托：mode 按钮每次 renderToolbar 会重建，故绑在容器上
+  $('#modeBox').addEventListener('click',async e=>{
+    const b=e.target.closest('button[data-mode]');
+    if(!b) return;
+    $('#modeBox').querySelectorAll('button').forEach(x=>x.classList.remove('on'));
     b.classList.add('on');
     state.mode=b.dataset.mode;
-    state.key = state.mode==='date' ? dates[0] : '';
+    state.key = state.mode==='date' ? (isPol()?pdates[0]:dates[0]) : '';
     $('#hint').textContent='数据加载中…';
     await prepareView();
     renderToolbar(); render();
     window.scrollTo({top:0,behavior:'smooth'});
-  }));
+  });
+  $('#langSwitch').addEventListener('click',async e=>{
+    const b=e.target.closest('button[data-lang]');
+    if(!b) return;
+    state.lang=b.dataset.lang;
+    try{ localStorage.setItem('si_lang',state.lang); }catch(e){}
+    $('#langSwitch').querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));
+    render();
+  });
   $('#sel').addEventListener('change',async e=>{ state.key=e.target.value; $('#hint').textContent='数据加载中…'; await prepareView(); render(); });
   let qt;
   $('#q').addEventListener('input',e=>{
@@ -115,6 +200,11 @@
     fillQueue=[]; fillIdx=0; shown=0; total=0;
   }
   function updateHint(){
+    if(isPol()){
+      if(state.q) $('#hint').textContent=`POLITICO 搜索 · ${shown}/${total} 条显示 · 已加载 ${pLoadedItems().length} 条`;
+      else $('#hint').textContent=`POLITICO 直播 · ${shown}/${total} 条`;
+      return;
+    }
     if(state.q) $('#hint').textContent=`全局搜索 · ${shown}/${total} 条显示 · 已加载 ${loadedItems().length} 条`;
     else if(state.mode==='date' && state.key) $('#hint').textContent='默认显示最新一期完整报告';
     else $('#hint').textContent=`聚合视图 · ${shown}/${total} 条显示 · 已加载 ${loadedItems().length} 条`;
@@ -343,7 +433,107 @@
     appendBatch();
   }
 
+  // ==================== Politico Live 视图（独立渲染，与 SI 完全隔离）====================
+  function pDayMeta(date){ return PDAYS.find(d=>d.date===date) || {}; }
+  function pCoverHTML(){
+    return `<div class="eyebrow">POLITICO LIVE · CONGRESS</div>
+      <h1>Inside Congress Live</h1>
+      <div class="sub">美国国会滚动直播 · 双语逐条还原 · ${pdates.length} 个日期 / ${PDAYS.reduce((s,d)=>s+(d.count||0),0)} 条更新</div>
+      <div class="meta"><div>覆盖日期<b>${pdates.length}</b></div><div>直播条目<b>${PDAYS.reduce((s,d)=>s+(d.count||0),0)}</b></div><div>语言<b>中 / 中英 / 英</b></div><div>来源<b>POLITICO</b></div></div>`;
+  }
+  function pSidebarHTML(toc){
+    return `<h3>目录</h3>${toc}<div class="toc-foot">POLITICO Congress 直播，双语仅限标题与正文；点条目下方「评论」可匿名留言，与态势感知评论相互隔离。</div>`;
+  }
+  // 单条 POL 直播条目：结构兼容现有评论组件（data-id / cmt-toggle / cmt-area）
+  function pItemHTML(i){
+    const cnt=(state.comments[i.id]||[]).length, has=cnt>0;
+    const zh=(i.body_zh||[]).map(p=>`<p>${pHighlight(p)}</p>`).join('');
+    const en=(i.body_en||[]).map(p=>`<p>${pHighlight(p)}</p>`).join('');
+    let title, body;
+    if(state.lang==='cn'){ title=pHighlight(i.title_zh); body=zh; }
+    else if(state.lang==='en'){ title=pHighlight(i.title_en); body=en; }
+    else{ title=`${pHighlight(i.title_zh)} <span class="pol-en">/ ${pHighlight(i.title_en)}</span>`;
+          body=zh + (en?`<div class="pol-en-block">${en}</div>`:''); }
+    const authors=(i.authors||[]).length?`<span class="pol-authors">${esc((i.authors||[]).join('、'))}</span>`:'';
+    return `<article class="item" data-id="${esc(i.id)}">
+      <div class="item-head"><span class="item-no">${String(i.item_no||'').padStart(2,'0')}</span>
+        <h4><span class="pol-time">${esc(i.time_et||'')}</span>${i.rel?`<span class="pol-rel">${esc(i.rel)}</span> `:''}${title}</h4></div>
+      ${i.image?`<img class="pol-img" src="${esc(i.image)}" alt="" loading="lazy" referrerpolicy="no-referrer">`:''}
+      <div class="item-body">${body}</div>
+      <div class="item-foot">
+        <div class="source">${authors}</div>
+        <div style="display:flex;align-items:center;gap:14px">
+          ${i.url?`<a class="src-link" href="${esc(i.url)}" target="_blank" rel="noopener">原文链接 ↗</a>`:''}
+          <button class="cmt-toggle" data-id="${esc(i.id)}">${has?`评论 (${cnt})`:'评论'} ▾</button>
+        </div>
+      </div>
+      <div class="cmt-area${has?' on preview':''}" id="cmt-${esc(i.id)}">
+        <div class="cmt-preview" id="prev-${esc(i.id)}"></div>
+        <div class="cmt-list" id="list-${esc(i.id)}"></div>
+        <div class="cmt-form">
+          <input type="text" class="c-author" placeholder="昵称" maxlength="40">
+          <textarea class="c-body" placeholder="写下你的评论…" maxlength="2000"></textarea>
+          <div class="cmt-form-foot">
+            <span class="cmt-count" data-for="${esc(i.id)}">0 / 2000</span>
+            <button class="c-submit" data-id="${esc(i.id)}">发表评论</button>
+          </div>
+        </div>
+      </div>
+    </article>`;
+  }
+  function buildPolDate(date){
+    const meta=pDayMeta(date);
+    const list=pLoadedItems().filter(i=>i.date===date);
+    resetContent();
+    $('#cover').innerHTML=pCoverHTML();
+    let toc=`<a href="#overview" class="toc-item"><span class="toc-no">◈</span>直播总览<span class="toc-count">${list.length} 条</span></a>`;
+    toc+=`<a href="#pol-stream" class="toc-item"><span class="toc-no">01</span>当日直播流<span class="toc-count">${list.length}</span></a>`;
+    $('#sidebar').innerHTML=pSidebarHTML(toc);
+    pushRaw(`<div class="summary" id="overview"><h2>${esc(date)} · 直播总览</h2>
+      <p class="lead">${esc(meta.headline||'Inside Congress Live')} · 当日 ${list.length} 条更新${meta.date_modified?` · 最后更新 ${esc(meta.date_modified)}`:''}</p>
+      <div class="pol-metrics">
+        <div class="metric"><div class="v">${list.length}<small> 条</small></div><div class="k">当日更新</div></div>
+        <div class="metric"><div class="v">${(meta.authors||[]).length}<small> 人</small></div><div class="k">记者团队</div></div>
+        <div class="metric"><div class="v">POLITICO</div><div class="k">原始来源</div></div>
+      </div></div>`);
+    const head=`<div class="sec-head"><div class="sec-title-wrap"><span class="sec-bar lv-high"></span><h2>当日直播流</h2></div><span class="level-pill lv-high">${list.length} 条</span></div>`;
+    const box=addSection('pol-stream', head);
+    queueItemsPol(box, list);
+    total=list.length;
+    appendBatch();
+  }
+  function queueItemsPol(box, arr){
+    for(let p=0;p<arr.length;p+=PAGE){
+      const slice=arr.slice(p,p+PAGE);
+      fillQueue.push({box, html:slice.map(i=>pItemHTML(i)).join(''), n:slice.length});
+    }
+  }
+  function buildPolSearch(){
+    const list=pLoadedItems().filter(pMatch).sort(byDateDesc);
+    resetContent();
+    $('#cover').innerHTML=pCoverHTML();
+    let toc=`<a href="#overview" class="toc-item"><span class="toc-no">◈</span>搜索结果<span class="toc-count">${list.length}</span></a>`;
+    $('#sidebar').innerHTML=pSidebarHTML(toc);
+    pushRaw(`<div class="summary" id="overview"><h2>搜索结果</h2>
+      <p class="lead">关键词「${esc(state.q)}」· 命中 <b>${list.length}</b> 条 · 跨 ${new Set(list.map(i=>i.date)).size} 个日期</p></div>`);
+    total=list.length;
+    if(!list.length){ pushRaw(`<div class="empty">没有匹配的条目，换个关键词试试</div>`); appendBatch(); return; }
+    const head=`<div class="sec-head"><div class="sec-title-wrap"><span class="sec-bar lv-high"></span><h2>命中条目</h2></div><span class="level-pill lv-high">${list.length} 条</span></div>`;
+    const box=addSection('pol-hits', head);
+    queueItemsPol(box, list);
+    appendBatch();
+  }
+
   function render(){
+    if(isPol()){
+      if(state.q){ buildPolSearch(); return; }
+      const key=state.key || pdates[0];
+      if(key){ buildPolDate(key); return; }
+      // 无数据兜底
+      resetContent(); $('#cover').innerHTML=pCoverHTML(); $('#sidebar').innerHTML=pSidebarHTML('');
+      pushRaw(`<div class="empty">暂无 POLITICO 直播数据</div>`); appendBatch();
+      return;
+    }
     if(state.q){ buildSearch(); return; }
     if(state.mode==='date' && state.key){
       const r=reportByDate(state.key);
@@ -490,11 +680,42 @@
     }catch(e){console.warn('评论加载失败',e);}
   }
 
-  // ---------- 启动：首屏只加载最新一期，不等评论 ----------
+  // ---------- 产品切换 ----------
+  async function prepareBrand(){
+    if(isPol()){
+      try{ await pLoadChunk(state.key || pdates[0]); }catch(e){ console.warn(e); }
+    }else{
+      try{ await loadChunk(dates[0]); }catch(e){ console.warn(e); }
+    }
+  }
+  function applyBrandChrome(){
+    document.body.dataset.brand=state.brand;
+    document.querySelectorAll('.brand-tabs .bt').forEach(b=>b.classList.toggle('on', b.dataset.brand===state.brand));
+    $('#brandTag').textContent = isPol() ? 'POLITICO · CONGRESS LIVE · 双语逐条' : 'SITUATION AWARENESS · 每日态势报告聚合';
+    $('#foot').textContent = isPol()
+      ? 'POLITICO LIVE · 数据源：POLITICO Congress 直播 · 双语复原 · 评论匿名开放，与态势感知隔离'
+      : '态势感知聚合站 · 数据源：每日态势感知报告 · 评论匿名开放，访客无法删除';
+  }
+  document.querySelector('.brand-tabs').addEventListener('click',async e=>{
+    const b=e.target.closest('button[data-brand]');
+    if(!b || b.dataset.brand===state.brand) return;
+    state.brand=b.dataset.brand;
+    state.q=''; $('#q').value='';
+    state.mode='date';
+    state.key = isPol() ? (pdates[0]||'') : (dates[0]||'');
+    applyBrandChrome();
+    $('#hint').textContent='数据加载中…';
+    await prepareBrand();
+    renderToolbar(); render();
+    window.scrollTo({top:0,behavior:'smooth'});
+  });
+
+  // ---------- 启动：默认态势感知，首屏只加载最新一期，不等评论 ----------
+  applyBrandChrome();
   renderToolbar();
   (async()=>{
-    try{ await loadChunk(dates[0]); }catch(e){ console.warn(e); }
+    await prepareBrand();
     render();
-    initComments();  // 评论后台加载，paintPreviews 回填，不阻塞首屏
+    initComments();  // 评论后台加载，paintPreviews 回填，两产品共用（pol_ 前缀隔离），不阻塞首屏
   })();
 })();
