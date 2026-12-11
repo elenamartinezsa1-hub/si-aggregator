@@ -1,16 +1,61 @@
 (function(){
-  const DATA = window.SI_DATA || {items:[],reports:[]};
+  'use strict';
+  // 数据分片版：META 为轻量索引（reports 元数据 + days 清单），items 按期放在 data/<date>.js
+  const META = window.SI_META || {reports:[],days:[],chunk_cap:10000,v:''};
   const CFG = window.SI_CONFIG || {};
-  const ITEMS = DATA.items || [];
-  const REPORTS = DATA.reports || [];
-  const state = { mode:'date', key:'', q:'', comments:{}, cmtExpanded:new Set() };
+  const CHUNKS = window.SI_CHUNKS = window.SI_CHUNKS || {};
+  const REPORTS = META.reports || [];
+  const DAYS = META.days || [];                    // [{date,file,count}] 新在前
+  const CAP = META.chunk_cap || 10000;             // 聚合/搜索按需加载的条目上限
+  const PAGE = 200;                                // 每次渲染条目数，滚动追加
+  const V = META.v || '';
+  const state = { mode:'date', key:'', q:'', comments:{}, cmtExpanded:new Set(), loaded:new Set() };
 
   const $ = s => document.querySelector(s);
   const esc = s => String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const reportByDate = d => REPORTS.find(r=>r.date===d);
-  const dates = [...new Set(REPORTS.map(r=>r.date))].sort().reverse();
+  const dates = DAYS.map(d=>d.date);
+  const totalItems = DAYS.reduce((s,d)=>s+(d.count||0),0);
+  const CN = ['一','二','三','四','五','六','七','八','九','十','十一','十二','十三','十四','十五'];
+  const allSections = [...new Set(REPORTS.reduce((a,r)=>a.concat((r.sections||[]).map(s=>s.name)),[]))];
+  const allSubs = [...new Set(REPORTS.reduce((a,r)=>a.concat((r.sections||[]).reduce((b,s)=>b.concat((s.subs||[]).map(x=>x.name)),[])),[]).filter(Boolean))];
+  state.key = dates[0] || '';
 
-  // ---------- 搜索：统一匹配 + 关键词高亮 ----------
+  // ---------- 分片按需加载 ----------
+  function chunkURL(date){
+    const d = DAYS.find(x=>x.date===date);
+    const file = d ? d.file : ('data/'+date+'.js');
+    return file + (V?('?v='+V):'');
+  }
+  function loadChunk(date){
+    return new Promise((resolve,reject)=>{
+      if(!date || !DAYS.some(d=>d.date===date)) return resolve();
+      if(state.loaded.has(date) && CHUNKS[date]) return resolve();
+      const s=document.createElement('script');
+      s.src=chunkURL(date);
+      s.onload=()=>{ state.loaded.add(date); resolve(); };
+      s.onerror=()=>reject(new Error('分片加载失败: '+date));
+      document.head.appendChild(s);
+    });
+  }
+  function loadedItems(){
+    let arr=[];
+    for(const d of dates) if(state.loaded.has(d) && CHUNKS[d]) arr=arr.concat(CHUNKS[d]);
+    return arr;
+  }
+  // 聚合/搜索：按时间从新到旧加载分片，直到累计条数 >= CAP 或全部加载完
+  async function ensureAgg(){
+    let n=loadedItems().length;
+    for(const d of dates){
+      if(n>=CAP) break;
+      if(!state.loaded.has(d)){
+        try{ await loadChunk(d); }catch(e){ console.warn(e); }
+        n=loadedItems().length;
+      }
+    }
+  }
+
+  // ---------- 匹配 / 高亮 ----------
   function matchItem(i){
     if(!state.q) return true;
     const hay=[i.title,i.body,i.source_name,i.badge,i.section,i.subsection,i.item_no,i.date].join(' ').toLowerCase();
@@ -24,23 +69,8 @@
     try{ return s.replace(new RegExp('('+q+')','gi'),'<mark class="hl">$1</mark>'); }
     catch(e){ return s; }
   }
-  const allSections = [...new Set(ITEMS.map(i=>i.section))];
-  const allSubs = [...new Set(ITEMS.map(i=>i.subsection).filter(Boolean))];
-  const latest = dates[0] || '';
-  const CN = ['一','二','三','四','五','六','七','八','九','十','十一','十二','十三','十四','十五'];
-
-  state.key = latest;
 
   // ---------- 工具条 ----------
-  document.querySelectorAll('.mode button').forEach(b=>b.addEventListener('click',()=>{
-    document.querySelectorAll('.mode button').forEach(x=>x.classList.remove('on'));
-    b.classList.add('on');
-    state.mode=b.dataset.mode;
-    state.key = state.mode==='date'?latest:'';
-    renderToolbar(); render();
-    window.scrollTo({top:0,behavior:'smooth'});
-  }));
-
   function renderToolbar(){
     const sel=$('#sel');
     if(state.mode==='date'){
@@ -52,20 +82,65 @@
     }
     $('#hint').textContent = state.mode==='date' ? '默认显示最新一期完整报告' : '跨日期聚合 · 点条目评论可匿名留言';
   }
-
-  $('#sel').addEventListener('change',e=>{state.key=e.target.value;render();});
+  async function prepareView(){
+    if(state.q) await ensureAgg();
+    else if(state.mode==='date' && state.key && reportByDate(state.key)) await loadChunk(state.key);
+    else await ensureAgg();
+  }
+  document.querySelectorAll('.mode button').forEach(b=>b.addEventListener('click',async()=>{
+    document.querySelectorAll('.mode button').forEach(x=>x.classList.remove('on'));
+    b.classList.add('on');
+    state.mode=b.dataset.mode;
+    state.key = state.mode==='date' ? dates[0] : '';
+    $('#hint').textContent='数据加载中…';
+    await prepareView();
+    renderToolbar(); render();
+    window.scrollTo({top:0,behavior:'smooth'});
+  }));
+  $('#sel').addEventListener('change',async e=>{ state.key=e.target.value; $('#hint').textContent='数据加载中…'; await prepareView(); render(); });
   let qt;
   $('#q').addEventListener('input',e=>{
     clearTimeout(qt);
-    qt=setTimeout(()=>{state.q=e.target.value.trim().toLowerCase();render();},200);
+    qt=setTimeout(async()=>{ state.q=e.target.value.trim().toLowerCase(); $('#hint').textContent='数据加载中…'; await prepareView(); render(); },200);
   });
 
-  // ---------- 封面 ----------
+  // ---------- 分页渲染：每次最多 PAGE 条，滚动到底部追加 ----------
+  let units=[], unitIdx=0, shown=0, total=0;
+  function resetContent(){
+    $('#cover').innerHTML=''; $('#sidebar').innerHTML=''; $('#content').innerHTML='';
+    units=[]; unitIdx=0; shown=0; total=0;
+  }
+  function updateHint(){
+    if(state.q) $('#hint').textContent=`全局搜索 · ${shown}/${total} 条显示 · 已加载 ${loadedItems().length} 条`;
+    else if(state.mode==='date' && state.key) $('#hint').textContent='默认显示最新一期完整报告';
+    else $('#hint').textContent=`聚合视图 · ${shown}/${total} 条显示 · 已加载 ${loadedItems().length} 条`;
+  }
+  function appendBatch(){
+    const box=$('#content');
+    let count=0;
+    while(unitIdx<units.length && count<PAGE){
+      const u=units[unitIdx++];
+      box.insertAdjacentHTML('beforeend', u.html);
+      if(u.items){ count+=u.n; shown+=u.n; }
+    }
+    paintPreviews();
+    updateHint();
+  }
+  let scrollBusy=false;
+  window.addEventListener('scroll',()=>{
+    if(scrollBusy || unitIdx>=units.length) return;
+    if(window.innerHeight+window.scrollY < document.documentElement.scrollHeight-600) return;
+    scrollBusy=true;
+    // 用 setTimeout 而非 rAF：后台标签页/隐藏 iframe 里 rAF 会被暂停，setTimeout 仍执行
+    setTimeout(()=>{ appendBatch(); scrollBusy=false; },16);
+  },{passive:true});
+
+  // ---------- 封面 / 目录 / 总览 ----------
   function coverHTML(r){
     if(!r) return `<div class="eyebrow">Situation Awareness · Aggregator</div>
       <h1>态势感知聚合站</h1>
       <div class="sub">按日期 / 板块 / 栏目多维重组每日态势感知</div>
-      <div class="meta"><div>条目<b>${ITEMS.length}</b></div><div>日期<b>${dates.length}</b></div><div>板块<b>${allSections.length}</b></div><div>栏目<b>${allSubs.length}</b></div></div>`;
+      <div class="meta"><div>条目<b>${totalItems}</b></div><div>日期<b>${dates.length}</b></div><div>板块<b>${allSections.length}</b></div><div>栏目<b>${allSubs.length}</b></div></div>`;
     const meta=(r.cover_meta&&r.cover_meta.length?r.cover_meta:[{k:'报告期',v:r.date}]).map(m=>`<div>${esc(m.k)}<b>${esc(m.v)}</b></div>`).join('');
     return `<div class="eyebrow">${esc(r.eyebrow||'Situation Awareness Report · OSINT')}</div>
       <h1>态势感知报告</h1>
@@ -73,36 +148,22 @@
       ${r.stamp?`<div class="stamp">${esc(r.stamp)}</div>`:''}
       <div class="meta">${meta}</div>`;
   }
-
-  // ---------- 侧边栏目录 ----------
   function sidebarHTML(toc){
-    return `<h3>目录</h3>${toc}
-      <div class="toc-foot">信源均为公开来源一手页面；点击条目下方「评论」可匿名留言，访客无法删除。</div>`;
+    return `<h3>目录</h3>${toc}<div class="toc-foot">信源均为公开来源一手页面；点击条目下方「评论」可匿名留言，访客无法删除。</div>`;
   }
-
   function reportTOC(r){
     let toc=`<a href="#overview" class="toc-item"><span class="toc-no">◈</span>态势总览<span class="toc-count">摘要</span></a>`;
-    (r.sections||[]).forEach(s=>{
-      toc+=`<a href="#sec-${s.no}" class="toc-item"><span class="toc-no">${String(s.no).padStart(2,'0')}</span>${esc(s.name)}<span class="toc-count">${s.count||''}</span></a>`;
-    });
+    (r.sections||[]).forEach(s=>{ toc+=`<a href="#sec-${s.no}" class="toc-item"><span class="toc-no">${String(s.no).padStart(2,'0')}</span>${esc(s.name)}<span class="toc-count">${s.count||''}</span></a>`; });
     toc+=`<a href="#sources" class="toc-item"><span class="toc-no">◈</span>附录·本期实用信源<span class="toc-count">${(r.sources||[]).length}</span></a>`;
     return toc;
   }
-
-  // ---------- 态势总览 ----------
-  function summaryHTML(r){
-    if(!r) return '';
-    const metrics=(r.metrics||[]).map(m=>{
+  function summaryHTML(r, lead){
+    const metrics=((r&&r.metrics)||[]).map(m=>{
       const mm=String(m.v).match(/^([\d.]+)(.*)$/);
       const v=mm?`${mm[1]}<small>${esc(mm[2])}</small>`:esc(m.v);
       return `<div class="metric"><div class="v">${v}</div><div class="k">${esc(m.k)}</div></div>`;
     }).join('');
-    return `<div class="summary" id="overview">
-      <h2>态势总览</h2>
-      <p class="lead">${esc(r.lead||'')}</p>
-      <div class="metrics">${metrics}</div>
-      ${r.keylines?`<div class="keylines">${r.keylines}</div>`:''}
-    </div>`;
+    return `<div class="summary" id="overview"><h2>态势总览</h2><p class="lead">${esc(lead||'')}</p><div class="metrics">${metrics}</div>${(r&&r.keylines)?`<div class="keylines">${r.keylines}</div>`:''}</div>`;
   }
 
   // ---------- 条目 ----------
@@ -135,48 +196,61 @@
       </div>
     </article>`;
   }
+  // 条目按页切成 units（每个 unit <= PAGE 条），section/sub-head 独立成 unit
+  function itemsIntoUnits(arr, showDate, out){
+    for(let p=0;p<arr.length;p+=PAGE){
+      const slice=arr.slice(p,p+PAGE);
+      out.push({html:`<div class="items">${slice.map(i=>itemHTML(i,showDate)).join('')}</div>`, items:true, n:slice.length});
+    }
+  }
+  function sourcesHTML(r){
+    if(!r.sources||!r.sources.length) return '';
+    const byGroup={};
+    r.sources.forEach(s=>{(byGroup[s.group]=byGroup[s.group]||[]).push(s);});
+    let h=`<section id="sources" class="section">
+      <div class="sec-head"><div class="sec-title-wrap"><span class="sec-bar lv-info"></span><h2>附录：本期实用信源</h2></div><span class="level-pill lv-info">展示</span></div>
+      <p class="sec-note">下列为本期报告实际引用的原始信源，按类型分组，标注各自的引用条数。</p>`;
+    Object.keys(byGroup).forEach(g=>{
+      h+=`<div class="dir-group"><h3><span class="badge ${byGroup[g][0].badge_class}">${esc(g.split(' ')[0])}</span> ${esc(g)}</h3>
+        <table class="dir-table"><thead><tr><th>信源</th><th>域名</th><th>引用</th></tr></thead><tbody>
+        ${byGroup[g].map(s=>`<tr><td class="d-name">${esc(s.name)}</td><td class="d-dom">${esc(s.domain)}</td><td>${esc(s.use)}</td></tr>`).join('')}
+        </tbody></table></div>`;
+    });
+    return h+`</section>`;
+  }
 
-  // ---------- 单期报告正文 ----------
-  function reportBody(r){
-    const items=ITEMS.filter(i=>i.date===r.date);
-    let h=summaryHTML(r);
+  // ---------- 单期报告视图（版式与原报告一致）----------
+  function buildDateReport(r){
+    const items=loadedItems().filter(i=>i.date===r.date);
+    resetContent();
+    $('#cover').innerHTML=coverHTML(r);
+    $('#sidebar').innerHTML=sidebarHTML(reportTOC(r));
+    units.push({html:summaryHTML(r, r.lead)});
     (r.sections||[]).forEach(s=>{
       const secItems=items.filter(i=>i.section===s.name);
       const bar=s.bar_class||s.level_class||'lv-info';
-      h+=`<section id="sec-${s.no}" class="section">
+      units.push({html:`<section id="sec-${s.no}" class="section">
         <div class="sec-head"><div class="sec-title-wrap"><span class="sec-bar ${bar}"></span><h2>${CN[s.no-1]||s.no}、${esc(s.name)}</h2></div>
         ${s.level?`<span class="level-pill ${s.level_class}">${esc(s.level)}</span>`:''}</div>
-        ${s.note?`<p class="sec-note">${esc(s.note)}</p>`:''}
-        <div class="items">`;
+        ${s.note?`<p class="sec-note">${esc(s.note)}</p>`:''}`});
       const covered=new Set();
       (s.subs||[]).forEach(sub=>{
         const subItems=secItems.filter(i=>i.subsection===sub.name);
         subItems.forEach(i=>covered.add(i.id));
         if(!subItems.length) return;
-        h+=`<div class="sub-head"><span class="sub-no">${sub.no}</span><h3>${esc(sub.name)}</h3><span class="sub-count">${subItems.length} 条</span></div>`;
-        subItems.forEach(i=>{h+=itemHTML(i,false);});
+        units.push({html:`<div class="sub-head"><span class="sub-no">${sub.no}</span><h3>${esc(sub.name)}</h3><span class="sub-count">${subItems.length} 条</span></div>`});
+        itemsIntoUnits(subItems,false,units);
       });
-      secItems.filter(i=>!covered.has(i.id)).forEach(i=>{h+=itemHTML(i,false);});
-      h+=`</div></section>`;
+      const rest=secItems.filter(i=>!covered.has(i.id));
+      if(rest.length) itemsIntoUnits(rest,false,units);
+      units.push({html:`</section>`});
     });
-    if(r.sources&&r.sources.length){
-      const byGroup={};
-      r.sources.forEach(s=>{(byGroup[s.group]=byGroup[s.group]||[]).push(s);});
-      h+=`<section id="sources" class="section">
-        <div class="sec-head"><div class="sec-title-wrap"><span class="sec-bar lv-info"></span><h2>附录：本期实用信源</h2></div><span class="level-pill lv-info">展示</span></div>
-        <p class="sec-note">下列为本期报告实际引用的原始信源，按类型分组，标注各自的引用条数。</p>`;
-      Object.keys(byGroup).forEach(g=>{
-        h+=`<div class="dir-group"><h3><span class="badge ${byGroup[g][0].badge_class}">${esc(g.split(' ')[0])}</span> ${esc(g)}</h3>
-          <table class="dir-table"><thead><tr><th>信源</th><th>域名</th><th>引用</th></tr></thead><tbody>
-          ${byGroup[g].map(s=>`<tr><td class="d-name">${esc(s.name)}</td><td class="d-dom">${esc(s.domain)}</td><td>${esc(s.use)}</td></tr>`).join('')}
-          </tbody></table></div>`;
-      });
-      h+=`</section>`;
-    }
-    return h;
+    total=items.length;
+    const su=sourcesHTML(r); if(su) units.push({html:su});
+    appendBatch();
   }
 
-  // 分组排序：按组内最新条目的日期倒序（新在前），日期相同按条目数多者优先
+  // ---------- 分组排序 ----------
   function groupKeySort(groups){
     return (a,b)=>{
       const da=(groups[a]||[]).reduce((m,i)=>i.date>m?i.date:m,'');
@@ -193,117 +267,79 @@
       return (subMap[a][0].subsection_no||0)-(subMap[b][0].subsection_no||0);
     };
   }
+  function byDateDesc(a,b){ return a.date===b.date?0:(a.date<b.date?1:-1); }
 
-  // ---------- 聚合正文 ----------
-  let grpIdx=0;
-  function aggBody(){
-    let list=ITEMS.slice();
+  // ---------- 聚合视图（全部日期 / 板块 / 栏目）----------
+  function buildAgg(){
+    let list=loadedItems().slice();
     if(state.key) list=list.filter(i=>(state.mode==='section'?i.section:i.subsection)===state.key);
     if(state.q) list=list.filter(i=>[i.title,i.body,i.source_name,i.section,i.subsection].join(' ').toLowerCase().includes(state.q));
-
     const groups={};
     list.forEach(i=>{const k=state.mode==='section'?i.section:i.subsection;(groups[k]=groups[k]||[]).push(i);});
     const keys=Object.keys(groups).sort(groupKeySort(groups));
-
-    let h=`<div class="summary"><h2>${state.mode==='section'?'板块':'栏目'}聚合${state.key?` · ${esc(state.key)}`:''}</h2>
-      <p class="lead">跨 ${dates.length} 期报告 · 共 ${list.length} 条条目${state.q?` · 搜索「${esc(state.q)}」`:''}</p></div>`;
-    if(!list.length) return h+`<div class="empty">没有匹配的条目</div>`;
-    grpIdx=0;
-    keys.forEach(k=>{
+    resetContent();
+    $('#cover').innerHTML=coverHTML(null);
+    let toc=`<a href="#overview" class="toc-item"><span class="toc-no">◈</span>${state.mode==='section'?'板块':'栏目'}聚合<span class="toc-count">${list.length}</span></a>`;
+    units.push({html:`<div class="summary"><h2>${state.mode==='section'?'板块':'栏目'}聚合${state.key?` · ${esc(state.key)}`:''}</h2>
+      <p class="lead">跨 ${state.loaded.size} 期报告 · 共 ${list.length} 条条目${state.q?` · 搜索「${esc(state.q)}」`:''}</p></div>`});
+    total=list.length;
+    if(!list.length){ $('#sidebar').innerHTML=sidebarHTML(toc); units.push({html:`<div class="empty">没有匹配的条目</div>`}); appendBatch(); return; }
+    keys.forEach((k,gi)=>{
       const arr=groups[k];
-      h+=`<section id="g-${grpIdx}" class="section">
-        <div class="sec-head"><div class="sec-title-wrap"><span class="sec-bar lv-info"></span><h2>${esc(k)}</h2></div><span class="level-pill lv-info">${arr.length} 条</span></div>`;
+      toc+=`<a href="#g-${gi}" class="toc-item"><span class="toc-no">${String(gi+1).padStart(2,'0')}</span>${esc(k)}<span class="toc-count">${arr.length}</span></a>`;
+      units.push({html:`<section id="g-${gi}" class="section">
+        <div class="sec-head"><div class="sec-title-wrap"><span class="sec-bar lv-info"></span><h2>${esc(k)}</h2></div><span class="level-pill lv-info">${arr.length} 条</span></div>`});
       if(state.mode==='section'){
         const subMap={};
         arr.forEach(i=>{const sk=i.subsection||'其他';(subMap[sk]=subMap[sk]||[]).push(i);});
         Object.keys(subMap).sort(subKeySort(subMap)).forEach(sk=>{
-          h+=`<div class="sub-head"><span class="sub-no">${subMap[sk][0].subsection_no||'◈'}</span><h3>${esc(sk)}</h3><span class="sub-count">${subMap[sk].length} 条</span></div>`;
-          subMap[sk].sort((a,b)=>a.date<b.date?1:-1).forEach(i=>{h+=itemHTML(i,true);});
+          units.push({html:`<div class="sub-head"><span class="sub-no">${subMap[sk][0].subsection_no||'◈'}</span><h3>${esc(sk)}</h3><span class="sub-count">${subMap[sk].length} 条</span></div>`});
+          itemsIntoUnits(subMap[sk].sort(byDateDesc),true,units);
         });
-      }else{
-        arr.sort((a,b)=>a.date<b.date?1:-1).forEach(i=>{h+=itemHTML(i,true);});
+      } else {
+        itemsIntoUnits(arr.sort(byDateDesc),true,units);
       }
-      h+=`</section>`;
-      grpIdx++;
+      units.push({html:`</section>`});
     });
-    return h;
-  }
-
-  function aggTOC(){
-    let list=ITEMS.slice();
-    if(state.key) list=list.filter(i=>(state.mode==='section'?i.section:i.subsection)===state.key);
-    if(state.q) list=list.filter(i=>[i.title,i.body,i.source_name,i.section,i.subsection].join(' ').toLowerCase().includes(state.q));
-    const groups={};
-    list.forEach(i=>{const k=state.mode==='section'?i.section:i.subsection;(groups[k]=groups[k]||[]).push(i);});
-    const keys=Object.keys(groups).sort(groupKeySort(groups));
-    let toc=`<a href="#overview" class="toc-item"><span class="toc-no">◈</span>聚合概览<span class="toc-count">${list.length}</span></a>`;
-    keys.forEach((k,idx)=>{toc+=`<a href="#g-${idx}" class="toc-item"><span class="toc-no">${String(idx+1).padStart(2,'0')}</span>${esc(k)}<span class="toc-count">${groups[k].length}</span></a>`;});
-    return toc;
+    $('#sidebar').innerHTML=sidebarHTML(toc);
+    appendBatch();
   }
 
   // ---------- 全局搜索结果 ----------
-  function searchList(){
-    return ITEMS.filter(matchItem).sort((a,b)=>a.date===b.date?0:(a.date<b.date?1:-1));
-  }
-  function searchBody(list){
-    let h=`<div class="summary"><h2>搜索结果</h2>
-      <p class="lead">关键词「${esc(state.q)}」· 命中 <b>${list.length}</b> 条 · 跨 ${new Set(list.map(i=>i.date)).size} 期报告</p></div>`;
-    if(!list.length) return h+`<div class="empty">没有匹配的条目，换个关键词试试</div>`;
+  function buildSearch(){
+    const list=loadedItems().filter(matchItem).sort(byDateDesc);
     const groups={};
     list.forEach(i=>{const k=i.section||'其他';(groups[k]=groups[k]||[]).push(i);});
     const keys=Object.keys(groups).sort(groupKeySort(groups));
+    resetContent();
+    $('#cover').innerHTML=coverHTML(null);
     let toc=`<a href="#overview" class="toc-item"><span class="toc-no">◈</span>搜索结果<span class="toc-count">${list.length}</span></a>`;
-    let gi=0;
-    keys.forEach(k=>{
+    units.push({html:`<div class="summary"><h2>搜索结果</h2>
+      <p class="lead">关键词「${esc(state.q)}」· 命中 <b>${list.length}</b> 条 · 跨 ${new Set(list.map(i=>i.date)).size} 期报告</p></div>`});
+    total=list.length;
+    if(!list.length){ $('#sidebar').innerHTML=sidebarHTML(toc); units.push({html:`<div class="empty">没有匹配的条目，换个关键词试试</div>`}); appendBatch(); return; }
+    keys.forEach((k,gi)=>{
       const arr=groups[k];
-      h+=`<section id="g-${gi}" class="section">
-        <div class="sec-head"><div class="sec-title-wrap"><span class="sec-bar lv-info"></span><h2>${esc(k)}</h2></div><span class="level-pill lv-info">${arr.length} 条</span></div><div class="items">`;
-      arr.forEach(i=>{h+=itemHTML(i,true);});
-      h+=`</div></section>`;
       toc+=`<a href="#g-${gi}" class="toc-item"><span class="toc-no">${String(gi+1).padStart(2,'0')}</span>${esc(k)}<span class="toc-count">${arr.length}</span></a>`;
-      gi++;
+      units.push({html:`<section id="g-${gi}" class="section">
+        <div class="sec-head"><div class="sec-title-wrap"><span class="sec-bar lv-info"></span><h2>${esc(k)}</h2></div><span class="level-pill lv-info">${arr.length} 条</span></div>`});
+      itemsIntoUnits(arr,true,units);
+      units.push({html:`</section>`});
     });
     $('#sidebar').innerHTML=sidebarHTML(toc);
-    return h;
+    appendBatch();
   }
 
-  // ---------- 主渲染 ----------
   function render(){
-    if(state.q){
-      // 全局搜索：跨所有日期/板块/栏目检索，独立于当前视图
-      $('#cover').innerHTML=coverHTML(null);
-      $('#content').innerHTML=searchBody(searchList());
-      $('#hint').textContent=`全局搜索 · ${searchList().length} 条命中`;
-      bindComments();
-      return;
+    if(state.q){ buildSearch(); return; }
+    if(state.mode==='date' && state.key){
+      const r=reportByDate(state.key);
+      if(r){ buildDateReport(r); return; }
     }
-    renderToolbar();
-    if(state.mode==='date'){
-      if(state.key){
-        const r=reportByDate(state.key);
-        if(r){
-          $('#cover').innerHTML=coverHTML(r);
-          $('#sidebar').innerHTML=sidebarHTML(reportTOC(r));
-          $('#content').innerHTML=reportBody(r);
-        }else{
-          $('#cover').innerHTML=coverHTML(null);
-          $('#sidebar').innerHTML=sidebarHTML(aggTOC());
-          $('#content').innerHTML=aggBody();
-        }
-      }else{
-        $('#cover').innerHTML=coverHTML(null);
-        $('#sidebar').innerHTML=sidebarHTML(aggTOC());
-        $('#content').innerHTML=aggBody();
-      }
-    }else{
-      $('#cover').innerHTML=coverHTML(null);
-      $('#sidebar').innerHTML=sidebarHTML(aggTOC());
-      $('#content').innerHTML=aggBody();
-    }
-    bindComments();
+    buildAgg();
   }
 
-  // ---------- 评论 ----------
+  // ---------- 评论（事件委托，兼容滚动追加的 DOM）----------
   function localGet(id){try{return JSON.parse(localStorage.getItem('si_cmt_'+id)||'[]')}catch(e){return[]}}
   function localSet(id,v){localStorage.setItem('si_cmt_'+id,JSON.stringify(v))}
   function fmtCmtTime(v){
@@ -315,7 +351,6 @@
     const el=document.getElementById('list-'+id);
     if(!el)return;
     if(!arr||!arr.length){el.innerHTML='<div class="cmt-empty">暂无评论，来说两句</div>';return;}
-    // 最新在前（社区惯例）；用数据库 id 或数组序号做稳定 key，记忆展开状态
     const rows=arr.slice().reverse().map((c,idx)=>{
       const key=String(c.id||'')+'-'+idx;
       const exp=state.cmtExpanded.has(key)?' expanded':'';
@@ -326,7 +361,6 @@
       </div>`;
     }).join('');
     el.innerHTML=`<div class="cmt-summary"><span>共 ${arr.length} 条 · 最新在前</span></div>`+rows;
-    // 只有真正溢出的长评论才显示"展开全文"，短评论不显示
     el.querySelectorAll('.cmt').forEach(box=>{
       const body=box.querySelector('.cmt-body');
       const btn=box.querySelector('.cmt-more');
@@ -342,42 +376,26 @@
     const more=arr.length>3?`<div class="cmt-pv-more">共 ${arr.length} 条，点击「评论」查看全部 ▾</div>`:'';
     el.innerHTML=rows+more;
   }
-  function loadComments(id){renderComments(id,state.comments[id]||[]);}
-  function bindComments(){
-    document.querySelectorAll('.cmt-toggle').forEach(b=>b.addEventListener('click',()=>{
-      const id=b.dataset.id;
-      const area=document.getElementById('cmt-'+id);
-      const arr=state.comments[id]||[];
-      if(area.classList.contains('full')){
-        area.classList.remove('full');
-        if(arr.length){
-          area.classList.add('preview');
-          renderPreview(id,arr);
-          b.textContent=`评论 (${arr.length}) ▾`;
-        }else{
-          area.classList.remove('on');
-          b.textContent='评论 ▾';
-        }
-        return;
-      }
-      area.classList.add('on','full');
-      area.classList.remove('preview');
-      b.textContent='收起 ▴';
-      loadComments(id);
-    }));
-    Object.keys(state.comments).forEach(id=>renderPreview(id,state.comments[id]));
-    document.querySelectorAll('.c-submit').forEach(b=>b.addEventListener('click',()=>submit(b.dataset.id,b)));
-    // 输入字数实时提示，接近上限变色
-    document.querySelectorAll('.c-body').forEach(t=>{
-      const cnt=t.closest('.cmt-form').querySelector('.cmt-count');
-      if(!cnt)return;
-      const upd=()=>{cnt.textContent=t.value.length+' / 2000';cnt.classList.toggle('warn',t.value.length>1800);};
-      t.addEventListener('input',upd);upd();
-    });
-  }
-  // 展开/收起：事件委托绑一次，重渲染后依然有效
-  document.addEventListener('click',e=>{
-    const pv=e.target.closest('.cmt-pv');
+  function paintPreviews(){ Object.keys(state.comments).forEach(id=>renderPreview(id,state.comments[id])); }
+  document.addEventListener('input',e=>{
+    const t=e.target;
+    if(!t.classList||!t.classList.contains('c-body'))return;
+    const cnt=t.closest('.cmt-form').querySelector('.cmt-count');
+    if(!cnt)return;
+    cnt.textContent=t.value.length+' / 2000';
+    cnt.classList.toggle('warn',t.value.length>1800);
+  });
+  document.addEventListener('click',async e=>{
+    const t=e.target;
+    const more=t.closest('.cmt-more');
+    if(more){
+      const body=more.closest('.cmt').querySelector('.cmt-body');
+      const exp=body.classList.toggle('expanded');
+      more.textContent=exp?'收起 ▴':'展开全文 ▾';
+      if(exp)state.cmtExpanded.add(more.dataset.key);else state.cmtExpanded.delete(more.dataset.key);
+      return;
+    }
+    const pv=t.closest('.cmt-pv');
     if(pv){
       const area=pv.closest('.cmt-area');
       const id=area&&area.id.startsWith('cmt-')?area.id.slice(4):'';
@@ -385,15 +403,28 @@
       if(tg)tg.click();
       return;
     }
-    const b=e.target.closest('.cmt-more');
-    if(!b)return;
-    const body=b.closest('.cmt').querySelector('.cmt-body');
-    const exp=body.classList.toggle('expanded');
-    b.textContent=exp?'收起 ▴':'展开全文 ▾';
-    if(exp)state.cmtExpanded.add(b.dataset.key);else state.cmtExpanded.delete(b.dataset.key);
+    const tg=t.closest('.cmt-toggle');
+    if(tg){
+      const id=tg.dataset.id;
+      const area=document.getElementById('cmt-'+id);
+      if(!area)return;
+      const arr=state.comments[id]||[];
+      if(area.classList.contains('full')){
+        area.classList.remove('full');
+        if(arr.length){area.classList.add('preview');renderPreview(id,arr);tg.textContent=`评论 (${arr.length}) ▾`;}
+        else{area.classList.remove('on');tg.textContent='评论 ▾';}
+      }else{
+        area.classList.add('on','full');area.classList.remove('preview');
+        tg.textContent='收起 ▴';renderComments(id,arr);
+      }
+      return;
+    }
+    const sub=t.closest('.c-submit');
+    if(sub){ await submit(sub.dataset.id,sub); return; }
   });
   async function submit(id,btn){
     const item=document.querySelector(`.item[data-id="${id}"]`);
+    if(!item)return;
     const author=item.querySelector('.c-author').value.trim()||'匿名';
     const body=item.querySelector('.c-body').value.trim();
     if(!body){alert('评论内容不能为空');return;}
@@ -422,7 +453,7 @@
       renderComments(id,state.comments[id]);
       renderPreview(id,state.comments[id]);
       const list=document.getElementById('list-'+id);
-      if(list)list.scrollTop=0; // 最新在前，提交后回到顶部
+      if(list)list.scrollTop=0;
       const area=document.getElementById('cmt-'+id);
       const tg=document.querySelector(`.cmt-toggle[data-id="${id}"]`);
       if(tg)tg.textContent=area&&area.classList.contains('full')?'收起 ▴':`评论 (${state.comments[id].length}) ▾`;
@@ -431,7 +462,8 @@
   }
   async function initComments(){
     if(!CFG.supabaseUrl||!CFG.supabaseKey){
-      ITEMS.forEach(i=>{state.comments[i.id]=localGet(i.id)});
+      loadedItems().forEach(i=>{state.comments[i.id]=localGet(i.id)});
+      paintPreviews();
       return;
     }
     try{
@@ -441,11 +473,15 @@
       if(!res.ok)throw new Error('HTTP '+res.status);
       const rows=await res.json();
       rows.forEach(r=>{const k=r.item_id||r.id;(state.comments[k]=state.comments[k]||[]).push(r);});
+      paintPreviews();
     }catch(e){console.warn('评论加载失败',e);}
   }
 
+  // ---------- 启动：首屏只加载最新一期，不等评论 ----------
   renderToolbar();
-  // 首屏先渲染报告数据，不等待评论接口；移动端评论接口慢/被拦时也能立刻看到内容。
-  render();
-  initComments().then(render);
+  (async()=>{
+    try{ await loadChunk(dates[0]); }catch(e){ console.warn(e); }
+    render();
+    initComments();  // 评论后台加载，paintPreviews 回填，不阻塞首屏
+  })();
 })();
