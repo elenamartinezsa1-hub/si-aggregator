@@ -104,11 +104,15 @@
     qt=setTimeout(async()=>{ state.q=e.target.value.trim().toLowerCase(); $('#hint').textContent='数据加载中…'; await prepareView(); render(); },200);
   });
 
-  // ---------- 分页渲染：每次最多 PAGE 条，滚动到底部追加 ----------
-  let units=[], unitIdx=0, shown=0, total=0;
+  // ---------- 分页渲染：section 骨架完整建立，items 按页填入其内部容器 ----------
+  // 关键：section / sub-head / items 必须构成完整闭合的 DOM 子树。
+  // 旧实现把 <section> 开标签与 items 拆成独立片段逐个 insertAdjacentHTML，
+  // 浏览器会自动闭合开标签，导致 items/sub-head 溢出成 section 的兄弟节点，
+  // .section 的 padding/背景/边框失效 —— 表现为行间距错乱、板块标题与正文糊在一起。
+  let fillQueue=[], fillIdx=0, shown=0, total=0;
   function resetContent(){
     $('#cover').innerHTML=''; $('#sidebar').innerHTML=''; $('#content').innerHTML='';
-    units=[]; unitIdx=0; shown=0; total=0;
+    fillQueue=[]; fillIdx=0; shown=0; total=0;
   }
   function updateHint(){
     if(state.q) $('#hint').textContent=`全局搜索 · ${shown}/${total} 条显示 · 已加载 ${loadedItems().length} 条`;
@@ -116,19 +120,18 @@
     else $('#hint').textContent=`聚合视图 · ${shown}/${total} 条显示 · 已加载 ${loadedItems().length} 条`;
   }
   function appendBatch(){
-    const box=$('#content');
     let count=0;
-    while(unitIdx<units.length && count<PAGE){
-      const u=units[unitIdx++];
-      box.insertAdjacentHTML('beforeend', u.html);
-      if(u.items){ count+=u.n; shown+=u.n; }
+    while(fillIdx<fillQueue.length && count<PAGE){
+      const job=fillQueue[fillIdx++];
+      job.box.insertAdjacentHTML('beforeend', job.html);
+      if(job.n){ count+=job.n; shown+=job.n; }
     }
     paintPreviews();
     updateHint();
   }
   let scrollBusy=false;
   window.addEventListener('scroll',()=>{
-    if(scrollBusy || unitIdx>=units.length) return;
+    if(scrollBusy || fillIdx>=fillQueue.length) return;
     if(window.innerHeight+window.scrollY < document.documentElement.scrollHeight-600) return;
     scrollBusy=true;
     // 用 setTimeout 而非 rAF：后台标签页/隐藏 iframe 里 rAF 会被暂停，setTimeout 仍执行
@@ -196,11 +199,24 @@
       </div>
     </article>`;
   }
-  // 条目按页切成 units（每个 unit <= PAGE 条），section/sub-head 独立成 unit
-  function itemsIntoUnits(arr, showDate, out){
+  // 一次性插入完整闭合的 html 块（summary / sources / empty），不参与分页。
+  function pushRaw(html){ if(html) $('#content').insertAdjacentHTML('beforeend', html); }
+  // 建立完整闭合的 section 骨架（含 sec-head + sec-note），返回其内部 items 容器引用。
+  // 后续 sub-head 与条目都填入该容器，保证 section 不被浏览器提前闭合，版式层级与原始报告一致。
+  function addSection(id, headHtml){
+    const wrap=document.createElement('div');
+    wrap.innerHTML=`<section id="${id}" class="section">${headHtml}<div class="items"></div></section>`;
+    const sec=wrap.firstElementChild;
+    $('#content').appendChild(sec);
+    return sec.querySelector('.items');
+  }
+  // 登记一段非条目 html（sub-head，n=0 不占分页计数）填入指定 items 容器。
+  function queueFill(box, html){ fillQueue.push({box, html, n:0}); }
+  // 把条目按页登记进填充队列，目标是某个 section 内部的 items 容器。
+  function queueItems(box, arr, showDate){
     for(let p=0;p<arr.length;p+=PAGE){
       const slice=arr.slice(p,p+PAGE);
-      out.push({html:`<div class="items">${slice.map(i=>itemHTML(i,showDate)).join('')}</div>`, items:true, n:slice.length});
+      fillQueue.push({box, html:slice.map(i=>itemHTML(i,showDate)).join(''), n:slice.length});
     }
   }
   function sourcesHTML(r){
@@ -225,28 +241,27 @@
     resetContent();
     $('#cover').innerHTML=coverHTML(r);
     $('#sidebar').innerHTML=sidebarHTML(reportTOC(r));
-    units.push({html:summaryHTML(r, r.lead)});
+    pushRaw(summaryHTML(r, r.lead));
     (r.sections||[]).forEach(s=>{
       const secItems=items.filter(i=>i.section===s.name);
       const bar=s.bar_class||s.level_class||'lv-info';
-      units.push({html:`<section id="sec-${s.no}" class="section">
-        <div class="sec-head"><div class="sec-title-wrap"><span class="sec-bar ${bar}"></span><h2>${CN[s.no-1]||s.no}、${esc(s.name)}</h2></div>
+      const head=`<div class="sec-head"><div class="sec-title-wrap"><span class="sec-bar ${bar}"></span><h2>${CN[s.no-1]||s.no}、${esc(s.name)}</h2></div>
         ${s.level?`<span class="level-pill ${s.level_class}">${esc(s.level)}</span>`:''}</div>
-        ${s.note?`<p class="sec-note">${esc(s.note)}</p>`:''}`});
+        ${s.note?`<p class="sec-note">${esc(s.note)}</p>`:''}`;
+      const box=addSection('sec-'+s.no, head);
       const covered=new Set();
       (s.subs||[]).forEach(sub=>{
         const subItems=secItems.filter(i=>i.subsection===sub.name);
         subItems.forEach(i=>covered.add(i.id));
         if(!subItems.length) return;
-        units.push({html:`<div class="sub-head"><span class="sub-no">${sub.no}</span><h3>${esc(sub.name)}</h3><span class="sub-count">${subItems.length} 条</span></div>`});
-        itemsIntoUnits(subItems,false,units);
+        queueFill(box, `<div class="sub-head"><span class="sub-no">${sub.no}</span><h3>${esc(sub.name)}</h3><span class="sub-count">${subItems.length} 条</span></div>`);
+        queueItems(box, subItems, false);
       });
       const rest=secItems.filter(i=>!covered.has(i.id));
-      if(rest.length) itemsIntoUnits(rest,false,units);
-      units.push({html:`</section>`});
+      if(rest.length) queueItems(box, rest, false);
     });
     total=items.length;
-    const su=sourcesHTML(r); if(su) units.push({html:su});
+    const su=sourcesHTML(r); if(su) pushRaw(su);
     appendBatch();
   }
 
@@ -280,26 +295,25 @@
     resetContent();
     $('#cover').innerHTML=coverHTML(null);
     let toc=`<a href="#overview" class="toc-item"><span class="toc-no">◈</span>${state.mode==='section'?'板块':'栏目'}聚合<span class="toc-count">${list.length}</span></a>`;
-    units.push({html:`<div class="summary"><h2>${state.mode==='section'?'板块':'栏目'}聚合${state.key?` · ${esc(state.key)}`:''}</h2>
-      <p class="lead">跨 ${state.loaded.size} 期报告 · 共 ${list.length} 条条目${state.q?` · 搜索「${esc(state.q)}」`:''}</p></div>`});
+    pushRaw(`<div class="summary"><h2>${state.mode==='section'?'板块':'栏目'}聚合${state.key?` · ${esc(state.key)}`:''}</h2>
+      <p class="lead">跨 ${state.loaded.size} 期报告 · 共 ${list.length} 条条目${state.q?` · 搜索「${esc(state.q)}」`:''}</p></div>`);
     total=list.length;
-    if(!list.length){ $('#sidebar').innerHTML=sidebarHTML(toc); units.push({html:`<div class="empty">没有匹配的条目</div>`}); appendBatch(); return; }
+    if(!list.length){ $('#sidebar').innerHTML=sidebarHTML(toc); pushRaw(`<div class="empty">没有匹配的条目</div>`); appendBatch(); return; }
     keys.forEach((k,gi)=>{
       const arr=groups[k];
       toc+=`<a href="#g-${gi}" class="toc-item"><span class="toc-no">${String(gi+1).padStart(2,'0')}</span>${esc(k)}<span class="toc-count">${arr.length}</span></a>`;
-      units.push({html:`<section id="g-${gi}" class="section">
-        <div class="sec-head"><div class="sec-title-wrap"><span class="sec-bar lv-info"></span><h2>${esc(k)}</h2></div><span class="level-pill lv-info">${arr.length} 条</span></div>`});
+      const head=`<div class="sec-head"><div class="sec-title-wrap"><span class="sec-bar lv-info"></span><h2>${esc(k)}</h2></div><span class="level-pill lv-info">${arr.length} 条</span></div>`;
+      const box=addSection('g-'+gi, head);
       if(state.mode==='section'){
         const subMap={};
         arr.forEach(i=>{const sk=i.subsection||'其他';(subMap[sk]=subMap[sk]||[]).push(i);});
         Object.keys(subMap).sort(subKeySort(subMap)).forEach(sk=>{
-          units.push({html:`<div class="sub-head"><span class="sub-no">${subMap[sk][0].subsection_no||'◈'}</span><h3>${esc(sk)}</h3><span class="sub-count">${subMap[sk].length} 条</span></div>`});
-          itemsIntoUnits(subMap[sk].sort(byDateDesc),true,units);
+          queueFill(box, `<div class="sub-head"><span class="sub-no">${subMap[sk][0].subsection_no||'◈'}</span><h3>${esc(sk)}</h3><span class="sub-count">${subMap[sk].length} 条</span></div>`);
+          queueItems(box, subMap[sk].sort(byDateDesc), true);
         });
       } else {
-        itemsIntoUnits(arr.sort(byDateDesc),true,units);
+        queueItems(box, arr.sort(byDateDesc), true);
       }
-      units.push({html:`</section>`});
     });
     $('#sidebar').innerHTML=sidebarHTML(toc);
     appendBatch();
@@ -314,17 +328,16 @@
     resetContent();
     $('#cover').innerHTML=coverHTML(null);
     let toc=`<a href="#overview" class="toc-item"><span class="toc-no">◈</span>搜索结果<span class="toc-count">${list.length}</span></a>`;
-    units.push({html:`<div class="summary"><h2>搜索结果</h2>
-      <p class="lead">关键词「${esc(state.q)}」· 命中 <b>${list.length}</b> 条 · 跨 ${new Set(list.map(i=>i.date)).size} 期报告</p></div>`});
+    pushRaw(`<div class="summary"><h2>搜索结果</h2>
+      <p class="lead">关键词「${esc(state.q)}」· 命中 <b>${list.length}</b> 条 · 跨 ${new Set(list.map(i=>i.date)).size} 期报告</p></div>`);
     total=list.length;
-    if(!list.length){ $('#sidebar').innerHTML=sidebarHTML(toc); units.push({html:`<div class="empty">没有匹配的条目，换个关键词试试</div>`}); appendBatch(); return; }
+    if(!list.length){ $('#sidebar').innerHTML=sidebarHTML(toc); pushRaw(`<div class="empty">没有匹配的条目，换个关键词试试</div>`); appendBatch(); return; }
     keys.forEach((k,gi)=>{
       const arr=groups[k];
       toc+=`<a href="#g-${gi}" class="toc-item"><span class="toc-no">${String(gi+1).padStart(2,'0')}</span>${esc(k)}<span class="toc-count">${arr.length}</span></a>`;
-      units.push({html:`<section id="g-${gi}" class="section">
-        <div class="sec-head"><div class="sec-title-wrap"><span class="sec-bar lv-info"></span><h2>${esc(k)}</h2></div><span class="level-pill lv-info">${arr.length} 条</span></div>`});
-      itemsIntoUnits(arr,true,units);
-      units.push({html:`</section>`});
+      const head=`<div class="sec-head"><div class="sec-title-wrap"><span class="sec-bar lv-info"></span><h2>${esc(k)}</h2></div><span class="level-pill lv-info">${arr.length} 条</span></div>`;
+      const box=addSection('g-'+gi, head);
+      queueItems(box, arr, true);
     });
     $('#sidebar').innerHTML=sidebarHTML(toc);
     appendBatch();
