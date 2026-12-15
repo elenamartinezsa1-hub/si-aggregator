@@ -20,6 +20,14 @@
   const pstate = { loaded:new Set() };  // POL 分片加载状态（与 SI 的 state.loaded 隔离）
   try{ state.lang = localStorage.getItem('si_lang') || 'bi'; }catch(e){}
 
+  // ---- 产品线 C：选题雷达（独立命名空间，与 SI/POL 完全隔离；一期一个分片，整期对象）----
+  const RMETA = window.RADAR_META || {issues:[],chunk_cap:10000,v:''};
+  const RCHUNKS = window.RADAR_CHUNKS = window.RADAR_CHUNKS || {};
+  const RDAYS = RMETA.issues || [];                // [{date,file,count,signals,cn,plans,suggest,edition,headline}] 新在前
+  const rdates = RDAYS.map(d=>d.date);
+  const RV = RMETA.v || '';
+  const rstate = { loaded:new Set() };
+
   const $ = s => document.querySelector(s);
   const esc = s => String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const reportByDate = d => REPORTS.find(r=>r.date===d);
@@ -32,6 +40,7 @@
 
   // 当前产品上下文的便捷判定
   const isPol = () => state.brand === 'pol';
+  const isRadar = () => state.brand === 'radar';
 
   // ---------- 分片按需加载 ----------
   function chunkURL(date){
@@ -93,6 +102,30 @@
     for(const d of pdates){ if(!pstate.loaded.has(d)){ try{ await pLoadChunk(d); }catch(e){ console.warn(e); } } }
   }
 
+  // ---------- 选题雷达分片按需加载（独立状态/变量）----------
+  function rChunkURL(date){
+    const d = RDAYS.find(x=>x.date===date);
+    const file = d ? d.file : ('radar-data/'+date+'.js');
+    return file + (RV?('?v='+RV):'');
+  }
+  function rLoadChunk(date){
+    return new Promise((resolve,reject)=>{
+      if(!date || !RDAYS.some(d=>d.date===date)) return resolve();
+      if(rstate.loaded.has(date) && RCHUNKS[date]) return resolve();
+      const s=document.createElement('script');
+      s.src=rChunkURL(date);
+      s.onload=()=>{ rstate.loaded.add(date); resolve(); };
+      s.onerror=()=>reject(new Error('选题雷达分片加载失败: '+date));
+      document.head.appendChild(s);
+    });
+  }
+  async function rEnsureAgg(){
+    for(const d of rdates){ if(!rstate.loaded.has(d)){ try{ await rLoadChunk(d); }catch(e){ console.warn(e); } } }
+  }
+  function rLoadedIssues(){
+    return rdates.filter(d=>rstate.loaded.has(d) && RCHUNKS[d]).map(d=>RCHUNKS[d]);
+  }
+
   // ---------- 匹配 / 高亮 ----------
   function matchItem(i){
     if(!state.q) return true;
@@ -136,6 +169,13 @@
       sel.innerHTML='<option value="">全部日期</option>'+pdates.map(d=>`<option value="${d}" ${state.key===d?'selected':''}>${d}</option>`).join('');
       $('#q').placeholder='搜索国会直播：标题 / 正文 / 作者…';
       $('#hint').textContent = '按日查看直播流 · 右下角按钮切换中 / 中英 / 英';
+    }else if(isRadar()){
+      // 雷达：只有「按日期」一种模式；无语言按钮
+      modeBox.innerHTML='<button class="on" data-mode="date">按日期</button>';
+      langSwitch.hidden=true;
+      sel.innerHTML='<option value="">最新一期</option>'+rdates.map(d=>`<option value="${d}" ${state.key===d?'selected':''}>${d}</option>`).join('');
+      $('#q').placeholder='搜索选题雷达：标题 / 关键词 / 监测面…';
+      $('#hint').textContent = '按日期查看 · 美方信号 × 国内关注点 × 交叉策划';
     }else{
       modeBox.innerHTML='<button class="on" data-mode="date">按日期</button><button data-mode="section">按板块</button><button data-mode="subsection">按栏目</button>';
       langSwitch.hidden=true;
@@ -151,6 +191,14 @@
     }
   }
   async function prepareView(){
+    if(isRadar()){
+      try{
+        if(state.q) await rEnsureAgg();
+        else if(state.mode==='date' && state.key) await rLoadChunk(state.key);
+        else await rLoadChunk(rdates[0]);
+      }catch(e){ console.warn(e); }
+      return;
+    }
     if(isPol()){
       if(state.q) await pEnsureAgg();
       else if(state.mode==='date' && state.key) await pLoadChunk(state.key);
@@ -168,7 +216,7 @@
     $('#modeBox').querySelectorAll('button').forEach(x=>x.classList.remove('on'));
     b.classList.add('on');
     state.mode=b.dataset.mode;
-    state.key = state.mode==='date' ? (isPol()?pdates[0]:dates[0]) : '';
+    state.key = state.mode==='date' ? (isRadar()?(rdates[0]||''):(isPol()?pdates[0]:dates[0])) : '';
     $('#hint').textContent='数据加载中…';
     await prepareView();
     renderToolbar(); render();
@@ -200,6 +248,11 @@
     fillQueue=[]; fillIdx=0; shown=0; total=0;
   }
   function updateHint(){
+    if(isRadar()){
+      if(state.q) $('#hint').textContent=`雷达搜索 · 命中 ${total} 条 · 已加载 ${rstate.loaded.size}/${rdates.length} 期`;
+      else $('#hint').textContent='按日期查看 · 美方信号 × 国内关注点 × 交叉策划';
+      return;
+    }
     if(isPol()){
       if(state.q) $('#hint').textContent=`直播搜索 · ${shown}/${total} 条显示 · 已加载 ${pLoadedItems().length} 条`;
       else $('#hint').textContent=`国会直播 · ${shown}/${total} 条`;
@@ -524,7 +577,172 @@
     appendBatch();
   }
 
+  // ==================== 选题雷达视图（独立渲染，与 SI/POL 隔离；无评论）====================
+  function rCoverHTML(){
+    const sum=k=>RDAYS.reduce((s,d)=>s+(d[k]||0),0);
+    return `<div class="eyebrow">TOPIC RADAR · 选题雷达</div>
+      <h1>选题雷达</h1>
+      <div class="sub">美方方向选题信号 × 国内领导关注点 × 交叉策划</div>
+      <div class="meta"><div>期数<b>${rdates.length}</b></div><div>候选信号<b>${sum('signals')}</b></div><div>国内关注点<b>${sum('cn')}</b></div><div>交叉策划<b>${sum('plans')}</b></div></div>`;
+  }
+  function rSidebarHTML(toc){
+    return `<h3>目录</h3>${toc}<div class="toc-foot">每日选题底稿：美方信号取自态势感知与 Politico Live，国内关注点取自官方源；判断与取舍由负责人定夺。</div>`;
+  }
+  function rTags(arr){ return `<div class="r-tags">${arr.filter(Boolean).join('')}</div>`; }
+  function rSignalCard(s){
+    const prio=s.priority||'中';
+    const pcls=prio==='高'?'r-prio-high':(prio==='低'?'r-prio-low':'r-prio-mid');
+    const tags=rTags([
+      `<span class="r-tag ${pcls}">优先级 ${esc(prio)}</span>`,
+      s.theme?`<span class="r-tag">${hl(s.theme)}</span>`:'',
+      s.dup?`<span class="r-tag">${hl(s.dup)}</span>`:'',
+      s.status?`<span class="r-tag">${hl(s.status)}</span>`:''
+    ]);
+    const anchors=(s.anchors||[]).map(a=>`<div class="r-anchor">
+        <div class="r-a-head"><span class="r-a-date">${esc(a.date||'')}</span><span>${hl(a.src||'')}</span>${a.url?`<a href="${esc(a.url)}" target="_blank" rel="noopener">原文 ↗</a>`:''}</div>
+        <p>${hl(a.text||'')}</p></div>`).join('');
+    const T5=[['principle','法理/原则立纲'],['reframe','价值重框'],['mechanism','机制挂靠'],['neutral','中性立场'],['window','触发窗口']];
+    const t5=s.test5?`<div class="r-test5">${T5.map(([k,n])=>`<span class="r-t5${s.test5[k]?' on':''}">${n}</span>`).join('')}</div>`:'';
+    return `<article class="item" id="${esc(s.id)}" data-id="${esc(s.id)}">
+      <div class="item-head"><span class="item-no">${esc(s.id)}</span><h4>${hl(s.title||'')}</h4></div>
+      ${tags}
+      <div class="item-body">
+        <p class="r-angle"><b>看点</b>${hl(s.angle||'')}</p>
+        <div class="r-sub">事实锚点</div>${anchors}
+        ${s.signal?`<p class="r-meta"><b>时点</b>${hl(s.signal)}</p>`:''}
+        ${s.window?`<p class="r-meta"><b>窗口</b>${hl(s.window)}</p>`:''}
+        ${s.verify?`<p class="r-meta"><b>待验证</b>${hl(s.verify)}</p>`:''}
+        <p class="r-meta"><b>查重</b>${hl(s.dup||'')}${s.dup_ref?' · 参照：'+hl(s.dup_ref):''}${s.dup_diff?' · 差异：'+hl(s.dup_diff):''}</p>
+        ${t5}
+      </div>
+    </article>`;
+  }
+  function rCnCard(c){
+    const core=String(c.level||'').indexOf('核心')>=0;
+    const lvTag=core?`<span class="r-tag r-core">核心 · 总书记</span>`:(c.level?`<span class="r-tag">${esc(c.level)}</span>`:'');
+    return `<article class="item" id="${esc(c.id)}" data-id="${esc(c.id)}">
+      <div class="item-head"><span class="item-no">${esc(c.id)}</span><h4>${hl(c.title||'')}</h4></div>
+      ${rTags([lvTag, c.type?`<span class="r-tag">${esc(c.type)}</span>`:'', c.date?`<span class="r-tag">${esc(c.date)}</span>`:''])}
+      <div class="item-body">
+        <p class="r-angle"><b>关注点</b>${hl(c.focus||'')}</p>
+        ${c.link_theme?`<p class="r-meta"><b>对接</b>${hl(c.link_theme)}</p>`:''}
+      </div>
+      <div class="item-foot">
+        <div class="source"><span class="src-name">${hl(c.src||'')}</span></div>
+        <div>${c.url?`<a class="src-link" href="${esc(c.url)}" target="_blank" rel="noopener">原文链接 ↗</a>`:''}</div>
+      </div>
+    </article>`;
+  }
+  function rPlanCard(p){
+    const st=p.status||'';
+    const scls=st==='建议上报'?'r-suggest':(st==='备选'?'r-alt':'r-watch');
+    const tags=rTags([
+      p.form?`<span class="r-tag r-form">${esc(p.form)}</span>`:'',
+      st?`<span class="r-tag ${scls}">${esc(st)}</span>`:'',
+      p.priority?`<span class="r-tag">优先级 ${esc(p.priority)}</span>`:''
+    ]);
+    const kv=(k,v,cls)=>`<div class="r-k">${k}</div><div class="r-v ${cls||''}">${hl(v||'')}</div>`;
+    const refs=[...(p.signals||[]),...(p.cn||[])].map(x=>`<span class="r-ref">${esc(x)}</span>`).join('');
+    return `<article class="item plan-item" id="${esc(p.id)}" data-id="${esc(p.id)}">
+      <div class="item-head"><span class="item-no">${esc(p.id)}</span><h4>${hl(p.title||'')}</h4></div>
+      ${tags}
+      <div class="item-body">
+        <div class="r-kv">
+          ${kv('交错逻辑', p.logic)}
+          ${kv('判断落点', p.thesis, 'thesis')}
+          ${kv('时机窗口', p.window)}
+          ${p.risk?kv('风险提示', p.risk, 'risk'):''}
+          ${kv('待补证据', p.todo)}
+          ${kv('查重', p.dup)}
+        </div>
+        ${refs?`<div class="r-refs"><span class="r-sub" style="margin:0">挂接</span>${refs}</div>`:''}
+      </div>
+    </article>`;
+  }
+  function rSecHead(title, count, note){
+    return `<div class="sec-head"><div class="sec-title-wrap"><span class="sec-bar lv-info"></span><h2>${esc(title)}</h2></div><span class="level-pill lv-info">${count} 条</span></div>${note?`<p class="sec-note">${esc(note)}</p>`:''}`;
+  }
+  function buildRadarIssue(date){
+    const it=RCHUNKS[date];
+    if(!it) return;
+    resetContent();
+    $('#cover').innerHTML=rCoverHTML();
+    const sig=it.signals||[], cn=it.cn||[], plans=it.plans||[], cal=it.calendar||[];
+    const nSuggest=plans.filter(p=>p.status==='建议上报').length;
+    let toc=`<a href="#overview" class="toc-item"><span class="toc-no">◈</span>今日判断<span class="toc-count">摘要</span></a>`;
+    toc+=`<a href="#r-signals" class="toc-item"><span class="toc-no">01</span>美方方向 · 选题信号<span class="toc-count">${sig.length}</span></a>`;
+    toc+=`<a href="#r-cn" class="toc-item"><span class="toc-no">02</span>国内关注点<span class="toc-count">${cn.length}</span></a>`;
+    toc+=`<a href="#r-plans" class="toc-item"><span class="toc-no">03</span>交叉策划<span class="toc-count">${plans.length}</span></a>`;
+    toc+=`<a href="#r-cal" class="toc-item"><span class="toc-no">04</span>窗口日历<span class="toc-count">${cal.length}</span></a>`;
+    $('#sidebar').innerHTML=rSidebarHTML(toc);
+    const w=it.window||{};
+    pushRaw(`<div class="summary" id="overview">
+      <h2>${hl(it.headline||'今日判断')}</h2>
+      <p class="lead">${hl(it.take||'')}</p>
+      <div class="metrics">
+        <div class="metric"><div class="v">${sig.length}<small> 条</small></div><div class="k">美方方向 · 候选信号</div></div>
+        <div class="metric"><div class="v">${cn.length}<small> 条</small></div><div class="k">国内关注点</div></div>
+        <div class="metric"><div class="v">${plans.length}<small> 条</small></div><div class="k">交叉策划</div></div>
+        <div class="metric"><div class="v">${nSuggest}<small> 条</small></div><div class="k">建议上报</div></div>
+      </div>
+      <p class="r-src">数据窗口：美方 ${esc(w.us||'—')} ｜ 国内 ${esc(w.cn||'—')} ｜ 第 ${esc(it.edition||1)} 期 · ${esc(it.weekday||'')} ${esc(it.date||date)}</p>
+    </div>`);
+    const sec1=addSection('r-signals', rSecHead('一、美方方向 · 选题信号', sig.length, '从当日态势感知 13 板块与 Politico Live 挑出的异动；每条注明监测面、查重与事实锚点，标题为判断式拟题。'));
+    queueFill(sec1, sig.map(rSignalCard).join(''));
+    const sec2=addSection('r-cn', rSecHead('二、国内关注点 · 领导关注', cn.length, '按优先级排列：核心·总书记 > 中央 > 部门 > 机制与数据；只收能与美方监测面对接的条目。'));
+    queueFill(sec2, cn.map(rCnCard).join(''));
+    const sec3=addSection('r-plans', rSecHead('三、交叉策划 · 内参选题建议', plans.length, '每条至少挂 1 条美方信号 + 1 条国内关注点；形态分 主动谋报 / 命题快反 / 数据驱动 / 风险提示；是否上报由负责人定夺。'));
+    queueFill(sec3, plans.map(rPlanCard).join(''));
+    const sec4=addSection('r-cal', rSecHead('四、窗口日历 · 未来 30 天机制节点', cal.length, ''));
+    if(cal.length){
+      const rows=cal.map(c=>`<tr class="${c.level==='high'?'hi':''}"><td>${esc(c.date||'')}</td><td>${hl(c.label||'')}</td><td class="r-cal-note">${hl(c.note||'')}</td></tr>`).join('');
+      queueFill(sec4, `<table class="r-cal"><thead><tr><th>日期</th><th>节点</th><th>说明</th></tr></thead><tbody>${rows}</tbody></table>`);
+    }else{
+      queueFill(sec4, `<div class="empty" style="padding:20px">暂无节点</div>`);
+    }
+    total=sig.length+cn.length+plans.length;
+    appendBatch();
+  }
+  function rHit(x, fields){
+    const hay=fields.map(f=>Array.isArray(x[f])?(x[f]||[]).join(' '):(x[f]||'')).join(' ').toLowerCase();
+    const an=(x.anchors||[]).map(a=>[a.text,a.src].join(' ')).join(' ').toLowerCase();
+    return (hay+' '+an).includes(state.q);
+  }
+  function buildRadarSearch(){
+    const issues=rLoadedIssues();
+    const sigH=[], cnH=[], planH=[];
+    issues.forEach(it=>{
+      (it.signals||[]).filter(x=>rHit(x,['id','title','angle','theme','themes','signal','verify','status','dup'])).forEach(x=>sigH.push(x));
+      (it.cn||[]).filter(x=>rHit(x,['id','title','focus','link_theme','src','type','tags'])).forEach(x=>cnH.push(x));
+      (it.plans||[]).filter(x=>rHit(x,['id','title','logic','thesis','window','risk','todo','form','status','dup','signals','cn'])).forEach(x=>planH.push(x));
+    });
+    resetContent();
+    $('#cover').innerHTML=rCoverHTML();
+    const n=sigH.length+cnH.length+planH.length;
+    let toc=`<a href="#overview" class="toc-item"><span class="toc-no">◈</span>搜索结果<span class="toc-count">${n}</span></a>`;
+    if(sigH.length) toc+=`<a href="#rs" class="toc-item"><span class="toc-no">01</span>候选信号<span class="toc-count">${sigH.length}</span></a>`;
+    if(cnH.length) toc+=`<a href="#rc" class="toc-item"><span class="toc-no">02</span>国内关注点<span class="toc-count">${cnH.length}</span></a>`;
+    if(planH.length) toc+=`<a href="#rp" class="toc-item"><span class="toc-no">03</span>交叉策划<span class="toc-count">${planH.length}</span></a>`;
+    $('#sidebar').innerHTML=rSidebarHTML(toc);
+    pushRaw(`<div class="summary" id="overview"><h2>搜索结果</h2>
+      <p class="lead">关键词「${esc(state.q)}」· 命中 <b>${n}</b> 条 · 已加载 ${issues.length} 期</p></div>`);
+    total=n;
+    if(!n){ pushRaw(`<div class="empty">没有匹配的条目，换个关键词试试</div>`); appendBatch(); return; }
+    if(sigH.length){ const b=addSection('rs', rSecHead('候选信号 · 命中', sigH.length, '')); queueFill(b, sigH.map(rSignalCard).join('')); }
+    if(cnH.length){ const b=addSection('rc', rSecHead('国内关注点 · 命中', cnH.length, '')); queueFill(b, cnH.map(rCnCard).join('')); }
+    if(planH.length){ const b=addSection('rp', rSecHead('交叉策划 · 命中', planH.length, '')); queueFill(b, planH.map(rPlanCard).join('')); }
+    appendBatch();
+  }
+
   function render(){
+    if(isRadar()){
+      if(state.q){ buildRadarSearch(); return; }
+      const key=state.key || rdates[0];
+      if(key && RCHUNKS[key]){ buildRadarIssue(key); return; }
+      resetContent(); $('#cover').innerHTML=rCoverHTML(); $('#sidebar').innerHTML=rSidebarHTML('');
+      pushRaw(`<div class="empty">暂无选题雷达数据</div>`); appendBatch();
+      return;
+    }
     if(isPol()){
       if(state.q){ buildPolSearch(); return; }
       const key=state.key || pdates[0];
@@ -682,7 +900,9 @@
 
   // ---------- 产品切换 ----------
   async function prepareBrand(){
-    if(isPol()){
+    if(isRadar()){
+      try{ await rLoadChunk(state.key || rdates[0]); }catch(e){ console.warn(e); }
+    }else if(isPol()){
       try{ await pLoadChunk(state.key || pdates[0]); }catch(e){ console.warn(e); }
     }else{
       try{ await loadChunk(dates[0]); }catch(e){ console.warn(e); }
@@ -691,10 +911,16 @@
   function applyBrandChrome(){
     document.body.dataset.brand=state.brand;
     document.querySelectorAll('.brand-tabs .bt').forEach(b=>b.classList.toggle('on', b.dataset.brand===state.brand));
-    $('#brandTag').textContent = isPol() ? '美国国会直播 · 双语逐条还原' : 'SITUATION AWARENESS · 每日态势报告聚合';
-    $('#foot').textContent = isPol()
-      ? '美国国会直播 · 数据源：POLITICO 官方直播流 · 双语复原 · 评论匿名开放，与态势感知隔离'
-      : '态势感知聚合站 · 数据源：每日态势感知报告 · 评论匿名开放，访客无法删除';
+    if(isRadar()){
+      $('#brandTag').textContent = 'TOPIC RADAR · 每日选题雷达';
+      $('#foot').textContent = '选题雷达 · 每日选题底稿（美方信号 × 国内关注点 × 交叉策划）· 判断与取舍由负责人定夺';
+    }else if(isPol()){
+      $('#brandTag').textContent = '美国国会直播 · 双语逐条还原';
+      $('#foot').textContent = '美国国会直播 · 数据源：POLITICO 官方直播流 · 双语复原 · 评论匿名开放，与态势感知隔离';
+    }else{
+      $('#brandTag').textContent = 'SITUATION AWARENESS · 每日态势报告聚合';
+      $('#foot').textContent = '态势感知聚合站 · 数据源：每日态势感知报告 · 评论匿名开放，访客无法删除';
+    }
   }
   document.querySelector('.brand-tabs').addEventListener('click',async e=>{
     const b=e.target.closest('button[data-brand]');
@@ -702,7 +928,7 @@
     state.brand=b.dataset.brand;
     state.q=''; $('#q').value='';
     state.mode='date';
-    state.key = isPol() ? (pdates[0]||'') : (dates[0]||'');
+    state.key = isRadar() ? (rdates[0]||'') : (isPol() ? (pdates[0]||'') : (dates[0]||''));
     applyBrandChrome();
     $('#hint').textContent='数据加载中…';
     await prepareBrand();

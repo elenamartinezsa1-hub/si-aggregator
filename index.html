@@ -291,6 +291,79 @@ body[data-brand="pol"] .cmt-pv:hover{background:#f7eae7}
   .brand-tag{display:none}
   .pol-metrics{grid-template-columns:repeat(2,1fr)}
 }
+
+/* ===== 选题雷达主题：墨绿×金（body[data-brand=radar]） ===== */
+body[data-brand="radar"]{
+  --bg:#eef3f0; --panel:#fff; --ink:#1b2a26; --ink-2:#46574f; --muted:#7d8f88;
+  --line:#dfe8e3; --navy:#0f2a25; --navy-2:#1d4a3f; --accent:#b5892e;
+  --info:#0f6b57; --link:#0d6b57; --shadow:0 1px 2px rgba(15,42,37,.05),0 8px 24px rgba(15,42,37,.07);
+}
+body[data-brand="radar"] .cover{background:linear-gradient(135deg,#0a1f1b 0%,#153a31 55%,#23604f 100%)}
+body[data-brand="radar"] .eyebrow{color:#9fd6bf}
+body[data-brand="radar"] .cover .sub{color:#cfe9dd}
+body[data-brand="radar"] .meta{color:#a9d0bf}
+body[data-brand="radar"] .stamp{color:#e2f2ea;border-color:rgba(255,255,255,.35)}
+body[data-brand="radar"] .brand-bar{background:#081a16}
+body[data-brand="radar"] .brand-tabs .bt{color:#8fb8a8}
+body[data-brand="radar"] .brand-tabs .bt:hover,body[data-brand="radar"] .brand-tabs .bt.on{color:#fff}
+body[data-brand="radar"] .brand-tabs .bt.on:after{background:#c99a3a}
+body[data-brand="radar"] .brand-tag{color:#79a08f}
+body[data-brand="radar"] .toolbar{background:#0c241f}
+body[data-brand="radar"] .toolbar .mode button{color:#9fc4b3}
+body[data-brand="radar"] .toolbar .mode button.on{background:#1d5a49;color:#fff}
+body[data-brand="radar"] .toolbar select,body[data-brand="radar"] .toolbar input[type=text]{
+  border-color:rgba(255,255,255,.18);background:rgba(255,255,255,.08);color:#eaf5ef}
+body[data-brand="radar"] .toolbar input::placeholder{color:#8fb3a3}
+body[data-brand="radar"] .toolbar .hint{color:#8fb3a3}
+body[data-brand="radar"] .agg-group{background:linear-gradient(135deg,#0f2a25,#23604f)}
+body[data-brand="radar"] .agg-group .eyebrow{color:#9fd6bf}
+body[data-brand="radar"] .toc-item:hover{background:#eef6f2}
+body[data-brand="radar"] .metric{background:#f5faf7}
+body[data-brand="radar"] .sec-note{background:#f5faf7}
+body[data-brand="radar"] .item:hover{border-color:#bfd6cb;box-shadow:0 6px 18px rgba(15,42,37,.08)}
+body[data-brand="radar"] .cmt-pv,body[data-brand="radar"] .cmt{background:#f5faf7}
+body[data-brand="radar"] .cmt-pv:hover{background:#eaf4ef}
+
+/* ===== 选题雷达组件 ===== */
+.r-tags{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}
+.r-tag{font-size:11px;padding:2px 8px;border-radius:4px;font-weight:600;letter-spacing:.02em;background:#eef3f1;color:#3f5a52;white-space:nowrap}
+.r-prio-high{background:#fbe9e7;color:#b02a30}
+.r-prio-mid{background:#fdf1de;color:#a86a12}
+.r-prio-low{background:#eef2f8;color:#4a5b73}
+.r-core{background:#fbe9e7;color:#b02a30;border:1px solid #f0c2bb}
+.r-form{background:#e6f2ec;color:#0f6b57}
+.r-suggest{background:#0f6b57;color:#fff}
+.r-alt{background:#fdf1de;color:#a86a12}
+.r-watch{background:#eef2f8;color:#4a5b73}
+.r-sub{font-size:11.5px;font-weight:700;color:var(--muted);letter-spacing:.08em;margin:14px 0 8px}
+.r-angle{font-size:14.2px!important;color:var(--ink)!important}
+.r-meta{font-size:13px!important;color:var(--ink-2)!important;margin:6px 0 0!important}
+.r-angle b,.r-meta b{display:inline-block;font-size:11px;color:#fff;background:#3d6a5d;border-radius:4px;padding:1px 7px;margin-right:8px;font-weight:600;vertical-align:1px;letter-spacing:.02em}
+.r-anchor{border-left:3px solid #cfe0d8;background:#f6faf8;border-radius:0 7px 7px 0;padding:9px 12px;margin-bottom:8px}
+.r-a-head{display:flex;flex-wrap:wrap;gap:8px;align-items:baseline;font-size:12px;color:var(--muted);margin-bottom:3px}
+.r-a-date{font-variant-numeric:tabular-nums;font-weight:700;color:#0f6b57}
+.r-anchor p{margin:0!important;font-size:13.2px!important;color:var(--ink-2);line-height:1.8}
+.r-test5{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
+.r-t5{font-size:11px;padding:1px 8px;border-radius:10px;border:1px dashed #c6d5ce;color:#96a7a0}
+.r-t5.on{border-style:solid;border-color:#0f6b57;color:#0f6b57;background:#eef7f3;font-weight:600}
+.r-kv{display:grid;grid-template-columns:92px 1fr;gap:9px 14px;margin-top:4px}
+.r-kv .r-k{font-size:12px;color:var(--muted);font-weight:700;line-height:1.9;white-space:nowrap}
+.r-kv .r-v{font-size:13.4px;color:var(--ink-2);line-height:1.85}
+.r-kv .r-v.thesis{color:var(--ink);font-weight:600}
+.r-kv .r-v.risk{color:#9c4413;background:#fdf6ee;border-radius:6px;padding:6px 10px}
+.r-refs{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:12px}
+.r-ref{font-size:11px;padding:1px 7px;border-radius:4px;background:#eef3f1;color:#3f5a52;font-weight:600}
+.r-src{font-size:12px;color:var(--muted);margin:14px 0 0!important;line-height:1.7}
+.r-cal{width:100%;border-collapse:collapse;font-size:13.4px}
+.r-cal th{text-align:left;background:#f4f8f6;color:var(--muted);font-size:11.5px;font-weight:600;padding:8px 12px;border-bottom:1px solid var(--line);letter-spacing:.04em}
+.r-cal td{padding:9px 12px;border-bottom:1px solid #edf3ef;color:var(--ink-2);vertical-align:top}
+.r-cal td:first-child{white-space:nowrap;font-weight:700;color:#0f6b57;font-variant-numeric:tabular-nums}
+.r-cal tr.hi td{background:#fdf7ec}
+.r-cal .r-cal-note{color:var(--muted);font-size:12.5px}
+@media(max-width:640px){
+  .r-kv{grid-template-columns:1fr;gap:2px}
+  .r-kv .r-k{margin-top:8px}
+}
 </style>
 </head>
 <body data-brand="si">
@@ -299,6 +372,7 @@ body[data-brand="pol"] .cmt-pv:hover{background:#f7eae7}
     <div class="brand-tabs">
       <button class="bt on" data-brand="si">态势感知聚合站</button>
       <button class="bt" data-brand="pol">POLITICO LIVE</button>
+      <button class="bt" data-brand="radar">选题雷达</button>
     </div>
     <span class="brand-tag" id="brandTag">SITUATION AWARENESS · 每日态势报告聚合</span>
   </div>
@@ -326,9 +400,10 @@ body[data-brand="pol"] .cmt-pv:hover{background:#f7eae7}
   <main class="content" id="content"></main>
 </div>
 <footer id="foot">态势感知聚合站 · 数据源：每日态势感知报告 · 评论匿名开放，访客无法删除</footer>
-<script src="config.js?v=1797325262"></script>
-<script src="data.js?v=1797325262"></script>
-<script src="pol-data.js?v=1797325262"></script>
-<script src="app.js?v=1797325262"></script>
+<script src="config.js?v=1797329766"></script>
+<script src="data.js?v=1797329766"></script>
+<script src="pol-data.js?v=1797329766"></script>
+<script src="radar-data.js?v=1797329766"></script>
+<script src="app.js?v=1797329766"></script>
 </body>
 </html>

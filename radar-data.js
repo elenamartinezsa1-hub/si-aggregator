@@ -1,0 +1,1 @@
+window.RADAR_META={"generated_at":"2026-12-15 02:20 PT","v":"1797329766","chunk_cap":10000,"product":"radar","issues":[{"date":"2026-12-15","file":"radar-data/2026-12-15.js","count":24,"signals":9,"cn":7,"plans":8,"suggest":3,"edition":1,"headline":"今日首推：美对量子与半导体前沿技术设全球许可今日生效——“技术点式锁死”进入执行期"}]};
