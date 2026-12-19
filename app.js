@@ -1,29 +1,29 @@
 (function(){
   'use strict';
-  // 数据分片版：META 为轻量索引（reports 元数据 + days 清单），items 按期放在 data/<date>.js
+   
   const META = window.SI_META || {reports:[],days:[],chunk_cap:10000,v:''};
   const CFG = window.SI_CONFIG || {};
   const CHUNKS = window.SI_CHUNKS = window.SI_CHUNKS || {};
   const REPORTS = META.reports || [];
-  const DAYS = META.days || [];                    // [{date,file,count}] 新在前
-  const CAP = META.chunk_cap || 10000;             // 聚合/搜索按需加载的条目上限
-  const PAGE = 200;                                // 每次渲染条目数，滚动追加
+  const DAYS = META.days || [];                     
+  const CAP = META.chunk_cap || 10000;              
+  const PAGE = 200;                                 
   const V = META.v || '';
   const state = { mode:'date', key:'', q:'', comments:{}, cmtExpanded:new Set(), loaded:new Set(), brand:'si', lang:'bi' };
 
-  // ---- 产品线 B：Politico Live（独立命名空间，与 SI 完全隔离）----
+   
   const PMETA = window.POL_META || {reports:[],days:[],chunk_cap:10000,v:''};
   const PCHUNKS = window.POL_CHUNKS = window.POL_CHUNKS || {};
   const PDAYS = PMETA.days || [];
   const pdates = PDAYS.map(d=>d.date);
   const PV = PMETA.v || '';
-  const pstate = { loaded:new Set() };  // POL 分片加载状态（与 SI 的 state.loaded 隔离）
+  const pstate = { loaded:new Set() };   
   try{ state.lang = localStorage.getItem('si_lang') || 'bi'; }catch(e){}
 
-  // ---- 产品线 C：选题雷达（独立命名空间，与 SI/POL 完全隔离；一期一个分片，整期对象）----
+   
   const RMETA = window.RADAR_META || {issues:[],chunk_cap:10000,v:''};
   const RCHUNKS = window.RADAR_CHUNKS = window.RADAR_CHUNKS || {};
-  const RDAYS = RMETA.issues || [];                // [{date,file,count,signals,cn,plans,suggest,edition,headline}] 新在前
+  const RDAYS = RMETA.issues || [];                 
   const rdates = RDAYS.map(d=>d.date);
   const RV = RMETA.v || '';
   const rstate = { loaded:new Set() };
@@ -38,11 +38,11 @@
   const allSubs = [...new Set(REPORTS.reduce((a,r)=>a.concat((r.sections||[]).reduce((b,s)=>b.concat((s.subs||[]).map(x=>x.name)),[])),[]).filter(Boolean))];
   state.key = dates[0] || '';
 
-  // 当前产品上下文的便捷判定
+   
   const isPol = () => state.brand === 'pol';
   const isRadar = () => state.brand === 'radar';
 
-  // ---------- 分片按需加载 ----------
+   
   function chunkURL(date){
     const d = DAYS.find(x=>x.date===date);
     const file = d ? d.file : ('data/'+date+'.js');
@@ -64,7 +64,7 @@
     for(const d of dates) if(state.loaded.has(d) && CHUNKS[d]) arr=arr.concat(CHUNKS[d]);
     return arr;
   }
-  // 聚合/搜索：按时间从新到旧加载分片，直到累计条数 >= CAP 或全部加载完
+   
   async function ensureAgg(){
     let n=loadedItems().length;
     for(const d of dates){
@@ -76,7 +76,7 @@
     }
   }
 
-  // ---------- Politico 分片按需加载（独立状态/变量）----------
+   
   function pChunkURL(date){
     const d = PDAYS.find(x=>x.date===date);
     const file = d ? d.file : ('pol-data/'+date+'.js');
@@ -102,7 +102,7 @@
     for(const d of pdates){ if(!pstate.loaded.has(d)){ try{ await pLoadChunk(d); }catch(e){ console.warn(e); } } }
   }
 
-  // ---------- 选题雷达分片按需加载（独立状态/变量）----------
+   
   function rChunkURL(date){
     const d = RDAYS.find(x=>x.date===date);
     const file = d ? d.file : ('radar-data/'+date+'.js');
@@ -126,7 +126,7 @@
     return rdates.filter(d=>rstate.loaded.has(d) && RCHUNKS[d]).map(d=>RCHUNKS[d]);
   }
 
-  // ---------- 匹配 / 高亮 ----------
+   
   function matchItem(i){
     if(!state.q) return true;
     const hay=[i.title,i.body,i.source_name,i.badge,i.section,i.subsection,i.item_no,i.date].join(' ').toLowerCase();
@@ -140,7 +140,7 @@
     try{ return s.replace(new RegExp('('+q+')','gi'),'<mark class="hl">$1</mark>'); }
     catch(e){ return s; }
   }
-  // Politico 双语匹配 / 高亮（用 state.q 同一搜索框，字段含中英）
+   
   function pMatch(i){
     if(!state.q) return true;
     const hay=[i.title_zh,i.title_en,(i.body_zh||[]).join(' '),(i.body_en||[]).join(' '),
@@ -156,13 +156,13 @@
     catch(e){ return s; }
   }
 
-  // ---------- 工具条 ----------
+   
   function renderToolbar(){
     const sel=$('#sel');
     const modeBox=$('#modeBox');
     const langSwitch=$('#langSwitch');
     if(isPol()){
-      // POL：只有「按日期」一种模式，隐藏板块/栏目按钮，显示语言切换
+       
       modeBox.innerHTML='<button class="on" data-mode="date">按日期</button>';
       langSwitch.hidden=false;
       langSwitch.querySelectorAll('button').forEach(b=>b.classList.toggle('on', b.dataset.lang===state.lang));
@@ -170,7 +170,7 @@
       $('#q').placeholder='搜索国会直播：标题 / 正文 / 作者…';
       $('#hint').textContent = '按日查看直播流 · 右下角按钮切换中 / 中英 / 英';
     }else if(isRadar()){
-      // 雷达：只有「按日期」一种模式；无语言按钮
+       
       modeBox.innerHTML='<button class="on" data-mode="date">按日期</button>';
       langSwitch.hidden=true;
       sel.innerHTML='<option value="">最新一期</option>'+rdates.map(d=>`<option value="${d}" ${state.key===d?'selected':''}>${d}</option>`).join('');
@@ -209,7 +209,7 @@
     else if(state.mode==='date' && state.key && reportByDate(state.key)) await loadChunk(state.key);
     else await ensureAgg();
   }
-  // 事件委托：mode 按钮每次 renderToolbar 会重建，故绑在容器上
+   
   $('#modeBox').addEventListener('click',async e=>{
     const b=e.target.closest('button[data-mode]');
     if(!b) return;
@@ -237,11 +237,11 @@
     qt=setTimeout(async()=>{ state.q=e.target.value.trim().toLowerCase(); $('#hint').textContent='数据加载中…'; await prepareView(); render(); },200);
   });
 
-  // ---------- 分页渲染：section 骨架完整建立，items 按页填入其内部容器 ----------
-  // 关键：section / sub-head / items 必须构成完整闭合的 DOM 子树。
-  // 旧实现把 <section> 开标签与 items 拆成独立片段逐个 insertAdjacentHTML，
-  // 浏览器会自动闭合开标签，导致 items/sub-head 溢出成 section 的兄弟节点，
-  // .section 的 padding/背景/边框失效 —— 表现为行间距错乱、板块标题与正文糊在一起。
+   
+   
+   
+   
+   
   let fillQueue=[], fillIdx=0, shown=0, total=0;
   function resetContent(){
     $('#cover').innerHTML=''; $('#sidebar').innerHTML=''; $('#content').innerHTML='';
@@ -277,11 +277,11 @@
     if(scrollBusy || fillIdx>=fillQueue.length) return;
     if(window.innerHeight+window.scrollY < document.documentElement.scrollHeight-600) return;
     scrollBusy=true;
-    // 用 setTimeout 而非 rAF：后台标签页/隐藏 iframe 里 rAF 会被暂停，setTimeout 仍执行
+     
     setTimeout(()=>{ appendBatch(); scrollBusy=false; },16);
   },{passive:true});
 
-  // ---------- 封面 / 目录 / 总览 ----------
+   
   function coverHTML(r){
     if(!r) return `<div class="eyebrow">Situation Awareness · Aggregator</div>
       <h1>态势感知聚合站</h1>
@@ -312,7 +312,7 @@
     return `<div class="summary" id="overview"><h2>态势总览</h2><p class="lead">${esc(lead||'')}</p><div class="metrics">${metrics}</div>${(r&&r.keylines)?`<div class="keylines">${r.keylines}</div>`:''}</div>`;
   }
 
-  // ---------- 条目 ----------
+   
   function itemHTML(i, showDate){
     const cls=i.badge_class||'';
     const dateTag=showDate?`<span class="item-date">${esc(i.date)}</span>`:'';
@@ -342,10 +342,10 @@
       </div>
     </article>`;
   }
-  // 一次性插入完整闭合的 html 块（summary / sources / empty），不参与分页。
+   
   function pushRaw(html){ if(html) $('#content').insertAdjacentHTML('beforeend', html); }
-  // 建立完整闭合的 section 骨架（含 sec-head + sec-note），返回其内部 items 容器引用。
-  // 后续 sub-head 与条目都填入该容器，保证 section 不被浏览器提前闭合，版式层级与原始报告一致。
+   
+   
   function addSection(id, headHtml){
     const wrap=document.createElement('div');
     wrap.innerHTML=`<section id="${id}" class="section">${headHtml}<div class="items"></div></section>`;
@@ -353,9 +353,9 @@
     $('#content').appendChild(sec);
     return sec.querySelector('.items');
   }
-  // 登记一段非条目 html（sub-head，n=0 不占分页计数）填入指定 items 容器。
+   
   function queueFill(box, html){ fillQueue.push({box, html, n:0}); }
-  // 把条目按页登记进填充队列，目标是某个 section 内部的 items 容器。
+   
   function queueItems(box, arr, showDate){
     for(let p=0;p<arr.length;p+=PAGE){
       const slice=arr.slice(p,p+PAGE);
@@ -378,7 +378,7 @@
     return h+`</section>`;
   }
 
-  // ---------- 单期报告视图（版式与原报告一致）----------
+   
   function buildDateReport(r){
     const items=loadedItems().filter(i=>i.date===r.date);
     resetContent();
@@ -408,7 +408,7 @@
     appendBatch();
   }
 
-  // ---------- 分组排序 ----------
+   
   function groupKeySort(groups){
     return (a,b)=>{
       const da=(groups[a]||[]).reduce((m,i)=>i.date>m?i.date:m,'');
@@ -427,7 +427,7 @@
   }
   function byDateDesc(a,b){ return a.date===b.date?0:(a.date<b.date?1:-1); }
 
-  // ---------- 聚合视图（全部日期 / 板块 / 栏目）----------
+   
   function buildAgg(){
     let list=loadedItems().slice();
     if(state.key) list=list.filter(i=>(state.mode==='section'?i.section:i.subsection)===state.key);
@@ -462,7 +462,7 @@
     appendBatch();
   }
 
-  // ---------- 全局搜索结果 ----------
+   
   function buildSearch(){
     const list=loadedItems().filter(matchItem).sort(byDateDesc);
     const groups={};
@@ -486,7 +486,7 @@
     appendBatch();
   }
 
-  // ==================== Politico Live 视图（独立渲染，与 SI 完全隔离）====================
+   
   function pDayMeta(date){ return PDAYS.find(d=>d.date===date) || {}; }
   function pCoverHTML(){
     return `<div class="eyebrow">POLITICO LIVE · 美国国会直播</div>
@@ -497,7 +497,7 @@
   function pSidebarHTML(toc){
     return `<h3>目录</h3>${toc}<div class="toc-foot">美国国会直播，双语仅限条目标题与正文；点条目下方「评论」可匿名留言，与态势感知评论相互隔离。</div>`;
   }
-  // 单条 POL 直播条目：结构兼容现有评论组件（data-id / cmt-toggle / cmt-area）
+   
   function pItemHTML(i){
     const cnt=(state.comments[i.id]||[]).length, has=cnt>0;
     const zh=(i.body_zh||[]).map(p=>`<p>${pHighlight(p)}</p>`).join('');
@@ -577,7 +577,7 @@
     appendBatch();
   }
 
-  // ==================== 选题雷达视图（独立渲染，与 SI/POL 隔离；无评论）====================
+   
   function rCoverHTML(){
     const sum=k=>RDAYS.reduce((s,d)=>s+(d[k]||0),0);
     return `<div class="eyebrow">TOPIC RADAR · 选题雷达</div>
@@ -747,7 +747,7 @@
       if(state.q){ buildPolSearch(); return; }
       const key=state.key || pdates[0];
       if(key){ buildPolDate(key); return; }
-      // 无数据兜底
+       
       resetContent(); $('#cover').innerHTML=pCoverHTML(); $('#sidebar').innerHTML=pSidebarHTML('');
       pushRaw(`<div class="empty">暂无 POLITICO 直播数据</div>`); appendBatch();
       return;
@@ -760,7 +760,7 @@
     buildAgg();
   }
 
-  // ---------- 评论（事件委托，兼容滚动追加的 DOM）----------
+   
   function localGet(id){try{return JSON.parse(localStorage.getItem('si_cmt_'+id)||'[]')}catch(e){return[]}}
   function localSet(id,v){localStorage.setItem('si_cmt_'+id,JSON.stringify(v))}
   function fmtCmtTime(v){
@@ -898,7 +898,7 @@
     }catch(e){console.warn('评论加载失败',e);}
   }
 
-  // ---------- 产品切换 ----------
+   
   async function prepareBrand(){
     if(isRadar()){
       try{ await rLoadChunk(state.key || rdates[0]); }catch(e){ console.warn(e); }
@@ -936,12 +936,12 @@
     window.scrollTo({top:0,behavior:'smooth'});
   });
 
-  // ---------- 启动：默认态势感知，首屏只加载最新一期，不等评论 ----------
+   
   applyBrandChrome();
   renderToolbar();
   (async()=>{
     await prepareBrand();
     render();
-    initComments();  // 评论后台加载，paintPreviews 回填，两产品共用（pol_ 前缀隔离），不阻塞首屏
+    initComments();   
   })();
 })();
